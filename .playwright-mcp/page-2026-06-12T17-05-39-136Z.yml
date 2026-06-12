@@ -1,0 +1,12 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - heading "倾诉烦恼，一吐为快" [level=1] [ref=e3]
+    - paragraph [ref=e4]: Type it. Release it.
+    - generic [ref=e5]: 今天有什么不痛快？写在这里，没人看得见。
+    - button "随风而去" [disabled] [ref=e7]
+    - paragraph [ref=e8]: 这些字不会被保存，也不会被发送——它们只属于你和风。
+    - contentinfo [ref=e10]: 不保存 · 不发送 · 开源可查
+  - button "Open Next.js Dev Tools" [ref=e17] [cursor=pointer]:
+    - img [ref=e18]
+  - alert [ref=e11]
+  - generic: 今天开会被甩锅，加班到十点，地铁还坐反了方向。真的好累，想把这些都说出来然后忘掉。

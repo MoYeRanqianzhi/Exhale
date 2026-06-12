@@ -188,8 +188,12 @@ export function useDissolveEffect(reducedMotion: boolean) {
             /*
              * 下一帧触发过渡——rAF 确保浏览器已提交初始状态（opacity:1, filter:none），
              * 然后设目标态，触发 CSS transition 的插值动画。
+             * rAF 内先强制 reflow（读 offsetWidth）：老 WebKit（Safari 14–15）对
+             * 同任务内新插入元素可能在首个 rAF 时仍未提交样式，导致过渡被跳过、
+             * 文字瞬间消失（"被删除感"，违背 §14-4）——一次同步布局读取可根除。
              */
             requestAnimationFrame(() => {
+              void mirror.el.offsetWidth; // 强制样式/布局提交（见上方注释）
               mirror.el.style.opacity = "0";
               mirror.el.style.filter = "blur(6px)";
             });
