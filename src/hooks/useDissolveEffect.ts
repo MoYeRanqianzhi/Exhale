@@ -68,11 +68,11 @@ export function useDissolveEffect(reducedMotion: boolean) {
    * 时序：
    *   document.fonts.ready（零成本保险 §4.1[1]）
    *   -> createMirror + takeOver（克隆样式、填文本、同步 scrollTop）
-   *   -> textarea.style.visibility = "hidden"（视觉交接：镜像层接管显示）
+   *   -> textarea.style.color = "transparent"（视觉交接：文字透明，卡片容器保留 §4.1[4]）
    *   -> rasterizeMirror（字素级行几何 -> 离屏 canvas 位图）
    *   -> engine.dissolve({...})
-   *     -> onFrontier: 渐变 mask 自上而下隐藏镜像层文字
-   *     -> onComplete: mirror.dispose() + textarea visibility 还原 + resolve
+   *     -> onFrontier: 渐变 mask 按扫掠方向隐藏镜像层文字（多行垂直/单行水平）
+   *     -> onComplete: mirror.dispose() + textarea color 还原 + resolve
    */
   const release = useCallback((textarea: HTMLTextAreaElement): Promise<void> => {
     return new Promise((resolve) => {
@@ -89,18 +89,35 @@ export function useDissolveEffect(reducedMotion: boolean) {
         /* 2) 镜像交接：克隆样式 -> 填文本 -> 同步 scrollTop（§4.2） */
         const mirror = createMirror(textarea);
         mirror.takeOver(text, textarea.scrollTop);
-        /* 视觉交接：镜像层接管显示，textarea 隐去 */
-        textarea.style.visibility = "hidden";
+        /*
+         * 视觉交接（§4.1[4]）：镜像层接管文字显示，textarea 文字透明化。
+         * 使用 color:transparent 而非 visibility:hidden——
+         * visibility:hidden 会连同卡片容器（圆角边框/白底/阴影）一起隐藏，
+         * 违反规格「DOM 文字 color:transparent（保布局占位）」。
+         * color:transparent 只让文字不可见，卡片容器完整保留。
+         * 镜像层文字与 textarea 文字位置重合：镜像显示、textarea 透明——
+         * 视觉上只有镜像文字可见 ✓
+         * 注：value 非空时浏览器不显示 placeholder，无闪现风险 ✓
+         */
+        textarea.style.color = "transparent";
+        /* 光标也要隐藏（blur 后通常无光标，但防御性设置避免边缘情况闪烁） */
+        textarea.style.caretColor = "transparent";
 
         /* 3) 光栅化（dpr 钳制在 rasterize 内部） */
         const raster = rasterizeMirror(mirror.el, window.devicePixelRatio || 1);
         const rect = mirror.el.getBoundingClientRect();
 
         /*
-         * 4) 启动消散；onFrontier 用 CSS mask 自上而下隐藏镜像层文字
+         * 4) 启动消散；onFrontier 用 CSS mask 隐藏已燃烧的镜像层文字
          *    （逐行交接的 alpha.1 近似实现：linear-gradient mask 随前沿推进——
          *    视觉等效，零重排）
+         *
+         * 关键：mask 方向必须与引擎燃烧前沿方向一致：
+         *   - 多行文本：引擎前沿逐行从上往下扫掠 → mask 方向 to bottom
+         *   - 单行文本：引擎前沿在行内从左往右扫掠 → mask 方向 to right
+         * 若方向不一致，文字会在其粒子点燃前"凭空消失"（视觉脱节）。
          */
+        const isSingleLine = raster.lines.length <= 1;
         handleRef.current = engine.dissolve({
           raster,
           viewportOffsetX: rect.left,
@@ -110,20 +127,36 @@ export function useDissolveEffect(reducedMotion: boolean) {
           theme: readFxTheme(),
           onFrontier(contentY) {
             /*
-             * 渐变 mask 推进：前沿以上的文字已化为粒子，用 transparent -> black
+             * 渐变 mask 推进：前沿以上/以左的文字已化为粒子，用 transparent -> black
              * 渐变隐去（pct% 完全透明，pct+8% 完全不透明——8% 软过渡带避免硬边）。
+             *
+             * pct 的值 = contentY / contentHeight × 100：
+             *   - 多行时 contentY 是垂直扫掠进度，pct 直接做 to bottom 的百分比
+             *   - 单行时 contentY/contentHeight 是 simTime/Tsweep 的线性映射，
+             *     把它解释为水平进度即可（引擎对单行做 x 扫掠，比值含义通用）
+             *
              * 同时设置 maskImage 和 webkitMaskImage 兼容 Safari（§12）。
              */
             const pct = Math.min(100, (contentY / Math.max(raster.contentHeight, 1)) * 100);
+            /*
+             * 按行数选择 mask 方向：
+             *   单行 → to right（水平扫掠，与引擎 x 方向前沿匹配）
+             *   多行 → to bottom（垂直扫掠，与引擎逐行前沿匹配）
+             */
+            const direction = isSingleLine ? "to right" : "to bottom";
             mirror.el.style.maskImage =
-              `linear-gradient(to bottom, transparent ${pct}%, black ${Math.min(100, pct + 8)}%)`;
+              `linear-gradient(${direction}, transparent ${pct}%, black ${Math.min(100, pct + 8)}%)`;
             /* webkit 前缀：Safari 全版本需要（§12） */
             mirror.el.style.webkitMaskImage = mirror.el.style.maskImage;
           },
           onComplete() {
-            /* 消散完成：清理镜像层、还原 textarea 可见性、resolve Promise */
+            /*
+             * 消散完成：清理镜像层、还原 textarea 文字颜色和光标颜色、resolve Promise。
+             * 设为 "" 让浏览器回退到 CSS 样式表定义的颜色值。
+             */
             mirror.dispose();
-            textarea.style.visibility = "";
+            textarea.style.color = "";
+            textarea.style.caretColor = "";
             handleRef.current = null;
             resolve();
           },

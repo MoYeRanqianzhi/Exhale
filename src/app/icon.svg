@@ -1,0 +1,17 @@
+<!--
+  一吐为快 Exhale — 站点图标
+  设计意图：极简"风"意象（风格约束 §6）
+  - 两三条圆头弧线代表流动的风（stroke #2B2640，笔画宽度 2px）
+  - 一粒珊瑚粉圆点（#FF6B9A）象征被风吹起的灰烬/心绪
+  - viewBox 32×32，无渐变无复杂形状，保证缩小到 16×16 仍清晰
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <!-- 第一条弧线：最长的主风线，从左下向右上流动 -->
+  <path d="M6 22 C10 18, 18 14, 26 16" stroke="#2B2640" stroke-width="2" stroke-linecap="round"/>
+  <!-- 第二条弧线：中间偏短，节奏交错 -->
+  <path d="M8 17 C12 14, 18 11, 24 12" stroke="#2B2640" stroke-width="2" stroke-linecap="round"/>
+  <!-- 第三条弧线：最短，轻盈点缀 -->
+  <path d="M12 12 C15 10, 19 9, 22 9" stroke="#2B2640" stroke-width="2" stroke-linecap="round"/>
+  <!-- 灰烬圆点：被风吹起的珊瑚粉小颗粒，象征释放的烦恼 -->
+  <circle cx="25" cy="8" r="2" fill="#FF6B9A"/>
+</svg>
