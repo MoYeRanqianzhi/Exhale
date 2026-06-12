@@ -108,7 +108,28 @@ export function useDissolveEffect(reducedMotion: boolean) {
         const rect = mirror.el.getBoundingClientRect();
 
         /*
-         * 4) 启动消散；onFrontier 用 CSS mask 隐藏已燃烧的镜像层文字
+         * 4) 计算扫掠起点 + 镜像可视窗口高度（Defect 4 修复）。
+         *
+         * mirrorScrollTop = 镜像层当前滚动偏移（内容坐标 px）。
+         * startY = 可见区首行的 yTop（内容坐标 px）：
+         *   在 raster.lines 中找第一行 yTop >= mirrorScrollTop 的行，
+         *   即用户当前视口中最上面那行的起点。
+         *   → 这就是"风开始吹"的位置。
+         *
+         * mirrorClientHeight = 镜像元素的可视窗口高度（CSS px）：
+         *   用于多行 mask pct 计算——mask 作用于镜像元素盒，
+         *   必须用窗口比例（frontierContentY - scrollTop）/ mirrorClientHeight
+         *   而非全文比例（contentY / contentHeight）。
+         *   ← 这正是 Defect 4 的 bug 根因：旧代码用全文坐标比例定位 mask，
+         *      当滚动后 scrollTop>0 时，mask 位置与镜像实际显示的可视窗口错位，
+         *      导致可见行文字消失时序混乱。
+         */
+        const mirrorScrollTop = mirror.el.scrollTop;
+        const startY = raster.lines.find(l => l.yTop >= mirrorScrollTop)?.yTop ?? 0;
+        const mirrorClientHeight = mirror.el.clientHeight;
+
+        /*
+         * 5) 启动消散；onFrontier 用 CSS mask 隐藏已燃烧的镜像层文字
          *    （逐行交接的 alpha.1 近似实现：linear-gradient mask 随前沿推进——
          *    视觉等效，零重排）
          *
@@ -122,22 +143,49 @@ export function useDissolveEffect(reducedMotion: boolean) {
           raster,
           viewportOffsetX: rect.left,
           viewportOffsetY: rect.top,
-          scrollTop: mirror.el.scrollTop,
+          scrollTop: mirrorScrollTop,
           charCount: [...text].length,
           theme: readFxTheme(),
-          onFrontier(contentY) {
+          sweepStartY: startY,
+          onFrontier(frontierContentY, progress01) {
             /*
-             * 渐变 mask 推进：前沿以上/以左的文字已化为粒子，用 transparent -> black
-             * 渐变隐去（pct% 完全透明，pct+8% 完全不透明——8% 软过渡带避免硬边）。
+             * 渐变 mask 推进（Defect 4 修复：mask 比例映射到可视窗口坐标）。
              *
-             * pct 的值 = contentY / contentHeight × 100：
-             *   - 多行时 contentY 是垂直扫掠进度，pct 直接做 to bottom 的百分比
-             *   - 单行时 contentY/contentHeight 是 simTime/Tsweep 的线性映射，
-             *     把它解释为水平进度即可（引擎对单行做 x 扫掠，比值含义通用）
+             * 多行 mask pct 计算——修复前后对比：
+             *
+             *   【旧算法（有 bug）】：
+             *     pct = contentY / contentHeight × 100
+             *     问题：contentY 和 contentHeight 是全文内容坐标系的值，
+             *     但 mask 作用于镜像元素盒（只显示 scrollTop 到 scrollTop+clientHeight 的内容）。
+             *     当用户滚动到中部（scrollTop=400px）时，前沿 contentY=400 → pct=50%，
+             *     但镜像窗口的第一行在 pct=0% 处，mask 误切了一半可见文字。
+             *
+             *   【新算法（修复后）】：
+             *     pct = clamp((frontierContentY - scrollTop) / mirrorClientHeight × 100, 0, 100)
+             *     frontierContentY - scrollTop：把内容坐标转为镜像可视窗口内的偏移
+             *     / mirrorClientHeight：归一化到镜像元素盒高度（mask 的作用域）
+             *     这样 mask 百分比精确对应用户在镜像中看到的文字位置。
+             *
+             * 单行 mask pct：直接用 progress01 × 100（水平 to right，进度即百分比）。
              *
              * 同时设置 maskImage 和 webkitMaskImage 兼容 Safari（§12）。
              */
-            const pct = Math.min(100, (contentY / Math.max(raster.contentHeight, 1)) * 100);
+            let pct: number;
+            if (isSingleLine) {
+              /* 单行：水平扫掠，pct = 扫掠进度百分比（与修复前行为一致） */
+              pct = progress01 * 100;
+            } else {
+              /*
+               * 多行：把前沿内容坐标映射到镜像可视窗口比例。
+               * frontierContentY - mirrorScrollTop = 前沿在可视窗口内的偏移 px
+               * / mirrorClientHeight = 归一化到 [0, 1]（镜像元素盒高度）
+               * × 100 = mask 渐变百分比
+               * clamp 到 [0, 100] 防止前沿尚未进入/已超出可视窗口时的越界
+               */
+              pct = Math.max(0, Math.min(100,
+                (frontierContentY - mirrorScrollTop) / Math.max(mirrorClientHeight, 1) * 100
+              ));
+            }
             /*
              * 按行数选择 mask 方向：
              *   单行 → to right（水平扫掠，与引擎 x 方向前沿匹配）

@@ -77,11 +77,29 @@ export interface DissolveSpec {
   /** 主题色（ember/ash/glow 三色 ramp）。 */
   theme: FxTheme;
   /**
-   * 燃烧前沿推进回调（内容坐标 y）。
-   * React 侧据此把对应行的 DOM 文字转 transparent，实现逐行交接（§14-15）。
+   * 燃烧扫掠起点（内容坐标 px，默认 0）。
+   *
+   * 调用方传可见区首行 yTop，使"风从用户看着的地方开始吹"：
+   *   - sweepStartY 以上的行视为"已被风掠过"，yNorm=0 立即点燃（在视口外，无视觉冲突）
+   *   - sweepStartY 以下的行按距离分配 delay，从可见区顶部开始逐行扫掠
+   *
+   * 典型传值：raster.lines.find(l => l.yTop >= mirrorScrollTop)?.yTop ?? 0
+   */
+  sweepStartY?: number;
+  /**
+   * 燃烧前沿推进回调（双参数版本）。
+   *
+   * @param frontierContentY - 前沿在内容坐标系的 y 位置（px），
+   *   = sweepStartY + progress01 × (contentHeight - sweepStartY)
+   * @param progress01 - 扫掠进度 ∈ [0, 1]，= clamp(simTime / Tsweep, 0, 1)。
+   *   React 侧用 frontierContentY 计算多行 mask 比例，用 progress01 计算单行水平进度。
+   *
+   * 回调触发条件（避免高频 setState 抖动）：
+   *   frontierContentY 增长 >4px 或 progress01 增长 >0.02
+   *
    * 可选——测试或无 DOM 场景可省略。
    */
-  onFrontier?: (contentY: number) => void;
+  onFrontier?: (frontierContentY: number, progress01: number) => void;
   /** 消散完成回调（所有粒子消亡或上下文丢失时触发）。 */
   onComplete: () => void;
 }
@@ -228,14 +246,19 @@ export function createDissolveEngine(
       const ch = Math.max(spec.raster.contentHeight, 1);
 
       /*
-       * 修正案 C：d_norm 按行索引计算（替换计划里的 maxScore 死代码段）。
+       * 燃烧扫掠起点（Defect 4 修复：风从你看着的地方开始吹）。
        *
-       * 理由：单行文本若用像素 y/contentHeight，行内字形高度（如 20px）会主导 delay，
-       * 顶部像素比底部先烧 ~1.3s，违背"风按行扫过书页"与 timing 测试语义
-       * （单行 maxScore=0.4 纯横向）。改为行索引归一化：
-       *   - lineCount=1 → yNorm=0，maxScore=0.4（纯横向扫掠）
-       *   - lineCount>1 → yNorm ∈ [0,1]，maxScore=1.8（按行从上往下扫）
+       * sweepStartY = 调用方传入的可见区首行 yTop（内容坐标 px）。
+       * 作用：
+       *   - line.yTop < startY 的行（用户已滚过的"上方已读行"）→ yNorm=0 立即点燃
+       *     这些行在视口外（scrollTop 以上），即使 delay=0 也无视觉冲突
+       *   - line.yTop >= startY 的行 → yNorm ∈ [0, 1]，按距起点的比例分配 delay
+       *     从用户当前看到的第一行开始，逐行向下扫掠
+       *
+       * 旧逻辑用 lineIndex/(lineCount-1)：对未滚动短文本正确，但长文本滚到中部时
+       * 前沿从第 0 行（文档顶部、视口上方）开始，粒子云出现在页面顶端与可见文字脱节。
        */
+      const startY = spec.sweepStartY ?? 0;
       const rasterLines = spec.raster.lines;
       const lineCount = rasterLines.length;
       /**
@@ -243,6 +266,13 @@ export function createDissolveEngine(
        * 单行时 maxScore=0.4，dNorm 退化为纯横向 0.4·xNorm / 0.4 = xNorm。
        */
       const maxScore = 0.4 + (lineCount > 1 ? 1.4 : 0);
+
+      /**
+       * 扫掠跨度：从起点到最后一行（分母防 0）。
+       * 提前算好（不依赖 per-pixel 数据），避免在内层循环重复计算。
+       */
+      const lastLineY = lineCount > 0 ? rasterLines[lineCount - 1].yTop : 0;
+      const sweepSpan = Math.max(lastLineY - startY, 1e-6);
 
       /** 随机源（Math.random，注入式便于未来测试确定性化） */
       const rand = Math.random;
@@ -295,11 +325,19 @@ export function createDissolveEngine(
           }
 
           /**
-           * yNorm：行索引归一化。
-           *   - lineCount=1 → 0（单行纯横向）
-           *   - lineCount>1 → lineIndex / (lineCount - 1) ∈ [0, 1]
+           * yNorm：基于 sweepStartY 的扫掠进度归一化（Defect 4 修复）。
+           *
+           * 旧算法：lineIndex / (lineCount - 1) —— 始终从第 0 行开始。
+           * 新算法：以 startY 为原点，按行 yTop 到最后一行的距离归一化：
+           *   - line.yTop < startY → yNorm=0，立即点燃（视口上方已读行，无视觉影响）
+           *   - line.yTop >= startY → (yTop - startY) / sweepSpan ∈ [0, 1]
+           *   - lineCount=1 → yNorm=0（单行纯横向，与修复前一致）
+           *
+           * sweepSpan 在循环外预算（见上方），分母防零保证不除零。
            */
-          const yNorm = lineCount > 1 ? lineIndex / (lineCount - 1) : 0;
+          const yNorm = lineCount > 1
+            ? Math.max(0, rasterLines[lineIndex].yTop - startY) / sweepSpan
+            : 0;
           /** xNorm：水平位置归一化（0=最左，1=最右） */
           const xNorm = cx / cw;
           /** d_norm：燃烧前沿评分归一化 ∈ [0, 1] */
@@ -330,8 +368,13 @@ export function createDissolveEngine(
       /* ── rAF 动画循环 ── */
       simTime = 0;
       lastT = performance.now();
-      /** 燃烧前沿 y 坐标（内容坐标系），增长超 4px 才回调——避免高频回调抖动 */
-      let frontierY = 0;
+      /**
+       * 燃烧前沿 y 坐标（内容坐标系），增长超 4px 才回调——避免高频回调抖动。
+       * 初始值设为 startY：前沿从可见区首行开始（Defect 4 修复）。
+       */
+      let frontierY = startY;
+      /** 上次回调的 progress01 值——增长 >0.02 时回调（单行场景触发条件） */
+      let lastProgress = 0;
 
       /*
        * 风场采样闭包：每帧按需重建 curl 网格（时间驱动），
@@ -389,14 +432,23 @@ export function createDissolveEngine(
         pool!.step(dt, stepParams);
 
         /*
-         * 燃烧前沿回调（内容坐标系）：
-         *   frontier = clamp(simTime / Tsweep, 0, 1) × contentHeight
-         * 增长超 4px 才回调 onFrontier——避免每帧都触发 React setState。
+         * 燃烧前沿回调（Defect 4 修复：前沿从 startY 开始推进）。
+         *
+         * progress01 = clamp(simTime / Tsweep, 0, 1)：扫掠进度 0→1
+         * frontierContentY = startY + progress01 × (ch - startY)：
+         *   从 sweepStartY（可见区首行）向 contentHeight（文档底部）线性推进。
+         *
+         * 回调触发条件（双门槛，取任一满足即回调）：
+         *   - frontierContentY 增长 >4px（多行场景主要触发条件）
+         *   - progress01 增长 >0.02（单行场景——contentY 变化小但进度在走）
+         * 两个门槛同时守卫，避免高频 React setState 抖动。
          */
-        const newFrontier = Math.min(1, Tsweep > 0 ? simTime / Tsweep : 1) * ch;
-        if (newFrontier > frontierY + 4) {
+        const progress01 = Tsweep > 0 ? Math.min(1, simTime / Tsweep) : 1;
+        const newFrontier = startY + progress01 * (ch - startY);
+        if (newFrontier > frontierY + 4 || progress01 > lastProgress + 0.02) {
           frontierY = newFrontier;
-          spec.onFrontier?.(frontierY);
+          lastProgress = progress01;
+          spec.onFrontier?.(frontierY, progress01);
         }
 
         /*
