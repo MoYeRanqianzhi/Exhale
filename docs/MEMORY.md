@@ -15,7 +15,7 @@
 | 2026-06-12 | 项目启动，git 初始化 | CLAUDE.md 要求持续版本管理 |
 | 2026-06-12 | 先产出风格约束与技术路线设计文档，经用户批准后再实现 | 用户明确要求的工作顺序 |
 | 2026-06-12 | 设计文档产出：`docs/plan/2026-06-12-style-constraints.md`（风格约束）+ `docs/plan/2026-06-12-tech-route.md`（技术路线） | 4 方向并行调研 + 缺口批判后综合 |
-| 2026-06-12 | 框架裁决 **Vite 8 + React 19，不用 Next.js**（CLAUDE.md 中两者并列属矛盾，待用户确认后更新 CLAUDE.md） | 纯客户端单页站，SSR/RSC 无用武之地 |
+| 2026-06-12 | ~~框架裁决 Vite 8~~ → **用户裁决推翻：Next.js 16 静态导出（`output: 'export'`）**，因为**需要 SEO**；CLAUDE.md 已同步更新 | 每语言预渲染 HTML + hreflang/sitemap，SPA 做不到；代价（CSP 需 postbuild 提取内联脚本、禁用 next/link、运行时略重）已记入技术路线 §14-18/19 |
 | 2026-06-12 | 消散特效裁决：**离屏 canvas 像素采样 + 自研 WebGL2 点精灵**（curl noise 粗网格风场 + 半隐式欧拉），不用 GSAP/three/pixi | 用户需求原文要求像素级物理消散；详见技术路线 §14 共 17 条裁决 |
 | 2026-06-12 | 对抗性审查（29 agent）确认 18 个真问题并全部修复：字体按需切片改为**空闲固定预取**（堵住 unicode-range 输入泄漏侧信道）、时长闭式模型、curl 粗网格、逐行渐进交接、motion CSP 安全子集、translate="no" 等 | 详见技术路线 §14-12~17 |
 | 2026-06-12 | 隐私架构：CSP `connect-src 'none'` 硬封锁 + 字体全自托管 + localStorage 仅 2 白名单键 | "不存储不发送"是不可妥协卖点，所有功能向它让步 |

@@ -3,7 +3,7 @@
 > 状态：**待用户审阅**　·　日期：2026-06-12　·　配套文档：[核心风格约束](./2026-06-12-style-constraints.md)
 >
 > 本文档定义技术栈、架构、核心特效管线与全部统一参数口径。
-> §14 记录了调研与对抗性审查阶段共 17 处冲突的裁决，实现阶段不得重新发明与裁决相悖的方案。
+> §14 记录了调研、对抗性审查与用户决策共 19 处冲突的裁决，实现阶段不得重新发明与裁决相悖的方案。
 
 ---
 
@@ -11,8 +11,8 @@
 
 | 类别 | 选择 | 版本 | 说明 |
 |---|---|---|---|
-| 构建 | **Vite**（Rolldown 打包器） | 8.0.x | 需 Node 20.19+ / 22.12+ |
-| 框架 | **React** + TypeScript | 19.2.x / TS 6.0.x | `@vitejs/plugin-react` 6.x |
+| 框架/构建 | **Next.js 静态导出**（`output: 'export'`，App Router） | 16.2.x | **用户裁决（§14-18）：需要 SEO**——每语言预渲染 HTML + meta/hreflang/sitemap。产物为纯静态 `out/`，无服务器运行时 |
+| UI 库 | **React** + TypeScript | 19.2.x / TS 6.0.x | |
 | 样式 | **Tailwind CSS v4**（`@theme` 即设计令牌）+ 少量原生 CSS keyframes | 4.3.x | 令牌=原生 CSS 变量，canvas 引擎可 `getComputedStyle` 读同一组变量 |
 | UI 动效 | **motion**（`motion/react`） | 12.x | 弹簧/入退场/编排；**仅限 CSP 安全子集**（§14-13） |
 | 图标 | **@phosphor-icons/react** | 2.x | tree-shake 后按用量 ~5KB 计入预算（风格约束 §6 强制全站唯一图标库） |
@@ -22,13 +22,17 @@
 | 消散/极光引擎 | **自研**（零运行时依赖，~400 行带详注 TS） | — | <15KB min+gz |
 | 构建期工具 | cn-font-split（字体切片）、子集器 | — | 仅 devDependencies，不进运行时 |
 
-**明确不引入**：Next.js（纯客户端单页站用不上 SSR/RSC，CLAUDE.md 中 Vite/Next 矛盾以 Vite 裁决，需更新 CLAUDE.md）、
-GSAP（SplitText 路线已废弃，§14-1）、three.js/pixi.js（百 KB 级，为单一特效不划算）、
-react-i18next/lingui（对 <100 条文案过度设计）、zustand、任何 analytics/error-tracking SDK。
+**明确不引入**：Vite（原裁决，被用户的 SEO 需求推翻——Next.js 静态导出可预渲染每语言 HTML，
+SPA 做不到，见 §14-18）、GSAP（SplitText 路线已废弃，§14-1）、three.js/pixi.js（百 KB 级，
+为单一特效不划算）、react-i18next/lingui（对 <100 条文案过度设计）、zustand、
+任何 analytics/error-tracking SDK；**站内不用 `next/link`**（其 prefetch 与客户端导航会
+fetch RSC `.txt` 载荷，撞 `connect-src 'none'`，见 §14-19——本站每个 locale 页面完全独立，
+无客户端路由需求）。
 
-**体积预算（gzip）**：首屏 JS ≤ 95KB（React ~45 + motion ~18 + 图标 ~5 + 应用含 7 语言文案与引擎 ~27）；
-CSS ≤ 20KB；首屏字体精确子集 ≤ 100KB；输入区 CJK 高频切片集（目标 ≤2MB）为**空闲固定预取**、
-不计入首屏（§14-12）。4G 网络 LCP < 1.5s。
+**体积预算（gzip）**：首屏 JS ≤ 150KB（Next App Router 运行时 + React ~95 + motion ~18 +
+图标 ~5 + 应用含 7 语言文案与引擎 ~30）；CSS ≤ 20KB；首屏字体精确子集 ≤ 100KB；
+输入区 CJK 高频切片集（目标 ≤2MB）为**空闲固定预取**、不计入首屏（§14-12）。
+HTML 已预渲染（文字内容不依赖 JS），4G 网络 LCP < 1.5s 仍可达。
 
 ---
 
@@ -40,25 +44,38 @@ CSS ≤ 20KB；首屏字体精确子集 ≤ 100KB；输入区 CJK 高频切片�
 ```
 exhale/
 ├─ public/
-│  ├─ _headers              # CSP 等安全头（构建拷入 dist，见 §9）
+│  ├─ _headers              # CSP 等安全头（构建拷入 out/，见 §9）
+│  ├─ fonts/                # 子集化 woff2 全自托管（精确子集 + 高频切片集）
+│  ├─ robots.txt
 │  └─ favicon.svg
 ├─ src/
-│  ├─ main.tsx              # 入口：挂载 App、初始化 locale
-│  ├─ app/App.tsx           # 页面壳 + 全局状态机（§3）
-│  ├─ components/           # EmotionInput / ReleaseButton / GlassPanel /
-│  │                        # LanguageSwitcher / PrivacyBadge / Afterglow
+│  ├─ app/                  # Next.js App Router（全部页面静态生成）
+│  │  ├─ layout.tsx         #   根布局：<html translate="no">、字体 preload、全局样式
+│  │  ├─ page.tsx           #   / = zh-CN 默认页（不另设 /zh-CN，避免重复内容）
+│  │  ├─ [locale]/          #   /zh-TW /en /ja /ru /de /fr（generateStaticParams 枚举）
+│  │  │  ├─ layout.tsx      #     每语言 lang 属性
+│  │  │  └─ page.tsx        #     generateMetadata：每语言 title/description/hreflang
+│  │  └─ sitemap.ts         #   构建期生成 sitemap.xml（7 个 URL）
+│  ├─ components/           # ExhaleApp（页面壳+状态机 §3，'use client'）/ EmotionInput /
+│  │                        # ReleaseButton / GlassPanel / LanguageSwitcher /
+│  │                        # PrivacyBadge / Afterglow
 │  ├─ effects/              # ★ 自研引擎，零 React 依赖
 │  │  ├─ engine/            #   rAF 循环、粒子池(SoA)、噪声、WebGL 封装
 │  │  ├─ dissolve/          #   文字→灰烬管线（§4）
 │  │  ├─ aurora/            #   极光控制器（v1 操纵 CSS 类/变量，§7）
 │  │  └─ index.ts           #   唯一公共 API
 │  ├─ hooks/                # useDissolveEffect（ref+生命周期桥接）/ useReducedMotion
-│  ├─ i18n/                 # messages/{zh-CN,zh-TW,en,ja,ru,de,fr}.ts + Context（§8）
-│  ├─ styles/               # tokens.css（@theme 设计令牌）+ globals.css（keyframes）
-│  └─ assets/fonts/         # 子集化 woff2 全自托管
+│  ├─ i18n/                 # messages/{zh-CN,zh-TW,en,ja,ru,de,fr}.ts + types（§8）
+│  └─ styles/               # tokens.css（@theme 设计令牌）+ globals.css（keyframes）
+├─ scripts/
+│  └─ csp-postbuild.mjs     # 提取内联 script 为外部文件 + 重写 HTML（§9 / §14-19）
 ├─ docs/                    # MEMORY.md / memory/ / plan/ / TODO.md
-├─ index.html / vite.config.ts / tsconfig.json
+├─ next.config.ts           # output: 'export'、images.unoptimized 等
+└─ tsconfig.json
 ```
+
+页面是服务器组件（产出纯静态 HTML 利于 SEO），交互整体收进 `ExhaleApp`
+（'use client' 边界）；特效引擎与 React 的接缝仍仅限 hooks/。
 
 ---
 
@@ -289,17 +306,29 @@ P2 升级 WebGL mesh gradient 时的协同预案：极光与粒子**各自独立
 
 ---
 
-## 8. i18n（自研轻量方案，<80 行）
+## 8. i18n 与 SEO（自研轻量方案 + 每语言静态路由）
+
+**路由即语言**（SEO 需求下推翻原"不用 URL 前缀"结论）：
+`/` = zh-CN 默认页（不另设 `/zh-CN`，避免重复内容），`/zh-TW` `/en` `/ja` `/ru` `/de` `/fr`
+由 `generateStaticParams` 静态生成——共 7 个预渲染 HTML，每页 `lang` 属性正确。
 
 - 每语言一个 TS 模块：`messages/zh-CN.ts` 等，`satisfies Record<MsgKey, string>`
   以 zh-CN 为基准 keyof 派生类型——键名/参数完全类型安全。
-- **7 语言全部静态打包进主包**（合计 <10KB gzip，§14-17 裁决）：不做动态 import——
-  消除"加载后请求"面，语言切换离线可用，支撑"断网照常工作"话术。
-- 检测：遍历 `navigator.languages` 匹配；中文消歧 `zh-Hant/zh-TW/zh-HK/zh-MO → zh-TW`，
-  `zh/zh-Hans/zh-CN/zh-SG → zh-CN`；其余取主标签；未命中回退 en。
-- 手动切换写 `localStorage('exhale.locale')`（白名单键），优先于 navigator。
-- 切换时同步 `document.documentElement.lang`（屏幕阅读器发音正确性）。
-- 不用 URL 路径前缀（无 SEO 需求，不引路由）。
+- 当前页 locale 来自路由段（构建期确定），文案在服务器组件中直接注入 HTML
+  （SEO 可见）；交互文案传入 ExhaleApp。
+- **语言切换 = 原生 `<a>` 整页导航**（禁用 next/link，理由见 §1/§14-19）。
+  输入框非空时切换语言 → 温柔确认（整页导航会让未释放的文字消失——
+  「换语言会让这页的字先随风去，确定吗？」）。
+- 首访 `/` 时客户端检测 `navigator.languages`：中文消歧 `zh-Hant/zh-TW/zh-HK/zh-MO → zh-TW`，
+  `zh/zh-Hans/zh-CN/zh-SG → zh-CN`，其余取主标签，未命中回退 en——与当前页不符时
+  显示**温柔的语言建议条**（不自动跳转，跳转伤 SEO 且粗暴）。
+- 手动选择写 `localStorage('exhale.locale')`（白名单键）；下次访问 `/` 时建议条优先用它。
+
+**SEO 清单**：每语言 `generateMetadata`（title/description 用治愈系文案）+
+`alternates.languages`（hreflang 七语言 + x-default → `/`）+ canonical；
+OG/Twitter 卡片（静态 og 图，极光+标语）；`sitemap.ts` 生成 7 URL；`robots.txt` 全允许；
+语义化 HTML（h1 = 标语）。隐私红线不变：**不接任何 Search Console 验证脚本/第三方 SEO 工具**，
+站点验证用 DNS 方式。
 
 ---
 
@@ -331,11 +360,18 @@ P2 升级 WebGL mesh gradient 时的协同预案：极光与粒子**各自独立
 ③ 浏览器自带功能（云输入法、翻译、拼写检查）不受页面控制——能关的已用属性关闭
 （spellcheck/translate 等，见第三层）。主动列出残余面比绝对化承诺更经得起审计。
 
-Vite 产物无内联 script，无需 'unsafe-inline'；JS 经 CSSOM（element.style）设置样式
-不受 style-src 限制。**motion 仅限 CSP 安全子集**（§14-13）：禁用 AnimatePresence
-`mode="popLayout"`、view transitions、optimized appear 等会动态注入 `<style>` 的功能
-（静态 _headers 无法签发 per-request nonce，注入会被 style-src 'self' 静默拦截）；
-§13 以"CSP 违例数 = 0"断言兜底。
+**Next.js 静态导出的内联脚本（裁决 §14-19）**：App Router 静态导出会在 HTML 中内联
+`self.__next_f.push(...)` 引导脚本，直接违反 `script-src 'self'`；静态托管无法签发
+per-request nonce，App Router 也不支持覆写内部脚本（Next 官方讨论 #54152）。
+裁决：**`scripts/csp-postbuild.mjs` 在构建后把全部内联 script 提取为外部 .js 文件并
+重写 HTML 引用**——产物确定性、可审计、CSP 保持 `script-src 'self'` 不放宽；
+备选方案为 per-build sha256 哈希清单写入 _headers（Cloudflare _headers 单行 2000 字符
+上限，7 页 × 多段内联脚本的哈希极易超限，故仅为备选）。postbuild 产物的正确性由
+§13 "CSP 违例数 = 0" E2E 断言守护。
+
+JS 经 CSSOM（element.style）设置样式不受 style-src 限制。**motion 仅限 CSP 安全子集**
+（§14-13）：禁用 AnimatePresence `mode="popLayout"`、view transitions、optimized appear
+等会动态注入 `<style>` 的功能（同样因无 nonce 会被 style-src 'self' 静默拦截）。
 （若未来引入需 fetch 的资源再放宽为 `connect-src 'self'`，并同步更新对外话术。）
 
 **第二层——零第三方**：无 analytics/错误上报/RUM；字体全自托管；
@@ -383,10 +419,13 @@ Vite 产物无内联 script，无需 'unsafe-inline'；JS 经 CSSOM（element.st
 ```jsonc
 // wrangler.jsonc
 { "name": "exhale", "compatibility_date": "2026-06-01",
-  "assets": { "directory": "./dist", "not_found_handling": "single-page-application" } }
+  "assets": { "directory": "./out", "not_found_handling": "404-page" } }
 ```
 
-构建 `npm run build` → `dist/`；Node 版本环境变量 22；`_headers` 随 public/ 拷入。
+构建 `npm run build`（= `next build`，output:'export' 产出 `out/`）→
+`node scripts/csp-postbuild.mjs`（内联脚本外置，§9）；Node 版本环境变量 22；
+`_headers` 随 public/ 拷入 out/。每个 locale 是真实静态路径（/en → out/en/index.html），
+无需 SPA 回退（404 用 Next 的 not-found 页）。
 Pages 路线同样可用（构建命令/输出目录配置即可，无需 wrangler）。
 
 ---
@@ -418,6 +457,7 @@ iOS canvas 单块 ≤4096²（兼容 iOS 15–17 存量设备虽低于基线，�
 | 无障碍 | reduced-motion 降级可用、键盘全流程可达、axe 无严重违例 | Playwright + axe-core |
 | 视觉 | 消散动画在 3 主题色/2 模式下不可见性检查（浅色主题粒子必须可见） | 截图对比 |
 | i18n | 7 语言全键覆盖（类型系统保证）+ 母语者人工审校安慰语 | tsc + 人工 |
+| SEO | 7 个预渲染 HTML 的 lang/canonical/hreflang（含 x-default）正确；sitemap 覆盖 7 URL；每语言 title/description 非空且不重复 | 构建产物断言（CI） |
 
 引擎单测：噪声场无散度数值验证（div v ≈ 0）、积分稳定性（dt=33ms 极端值）、
 采样抽稀均匀性、粒子池复用无泄漏、
@@ -426,7 +466,7 @@ iOS canvas 单块 ≤4096²（兼容 iOS 15–17 存量设备虽低于基线，�
 
 ---
 
-## 14. 冲突裁决记录（最终口径：调研冲突 1–11 + 对抗性审查裁决 12–17）
+## 14. 冲突裁决记录（最终口径：调研冲突 1–11 + 对抗性审查裁决 12–17 + 用户决策 18–19）
 
 | # | 冲突 | 裁决 | 理由 |
 |---|---|---|---|
@@ -447,6 +487,8 @@ iOS canvas 单块 ≤4096²（兼容 iOS 15–17 存量设备虽低于基线，�
 | 15 | 一次性整体交接 + 总量抽稀 → 长文本"前 1s 字仍可辨"失守 | **逐行渐进交接**（前沿到行才转粒子，未到行保持 DOM）；预算语义=**并发活跃峰值**，槽位池按波次复用 | 静态可读交给 DOM，粒子只负责"消散中"；并发口径使抽稀率从 ~15% 提升到 ~38% |
 | 16 | 燃烧前沿公式与 10s 钳制数学矛盾（字面最大 15.6s） | §4.3 闭式模型：d_norm 按内容归一化、`T_sweep = T_total − 0.3 − L_max`、`L_max = clamp(0.45×T_total, 2, 4.5)s`，恒等式保证不超 cap | 三参数互为约束必须由一个恒等式收口，单测断言 |
 | 17 | i18n 动态 import 产生加载后请求 vs 离线/零请求叙事 | 7 语言文案**全部静态打包**（<10KB gzip） | 体积代价可忽略，消除一整类请求面 |
+| 18 | Vite SPA vs Next.js 静态导出 | **用户裁决：Next.js 16 静态导出**（`output: 'export'`），推翻原 Vite 裁决 | **需要 SEO**：每语言预渲染 HTML + meta/hreflang/sitemap，SPA 做不到；代价（运行时 +~50KB、CSP 需 postbuild 处理、构建链更重）在 SEO 需求下可接受 |
+| 19 | Next 静态导出内联 `self.__next_f` 脚本 vs `script-src 'self'`；客户端导航 fetch RSC `.txt` vs `connect-src 'none'` | postbuild **提取内联脚本为外部 .js** 并重写 HTML（备选：sha256 哈希清单，受 _headers 2000 字符/行限制）；**站内禁用 next/link**，locale 切换用原生 `<a>` 整页导航 | CSP 两条指令均不可放宽；每个 locale 页面独立、无客户端路由需求，next/link 无收益只有请求面 |
 
 ---
 

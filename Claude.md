@@ -1,7 +1,7 @@
 - 项目名称：一吐为快(Exhale)
 - 核心设计：解压网站，治愈系，网站本身不储存和发送任何用户输入的内容。
 - UI 设计风格：二次元风格，赛璐璐上色，青春可爱，面向年轻化，高级动效，非线性动画，毛玻璃效果，梦幻动效
-- 技术栈：React + Vite + TypeScript + Next.js 纯前端，可部署cloudflare pages等
+- 技术栈：React + Next.js（**静态导出 `output: 'export'`**，需要 SEO）+ TypeScript 纯前端；部署 Cloudflare Workers static assets（Pages 亦可）。框架裁决见 `docs/plan/2026-06-12-tech-route.md` §14-18
 - 核心标语：倾诉烦恼，一吐为快(Type it. Release it)
 - 简体中文、繁体中文、英语、日语、俄语、德语、法语等多语言国际化支持
 
