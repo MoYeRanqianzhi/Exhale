@@ -3,7 +3,7 @@
 > 状态：**待用户审阅**　·　日期：2026-06-12　·　配套文档：[核心风格约束](./2026-06-12-style-constraints.md)
 >
 > 本文档定义技术栈、架构、核心特效管线与全部统一参数口径。
-> §14 记录了调研阶段 10 处冲突的裁决，实现阶段不得重新发明与裁决相悖的方案。
+> §14 记录了调研与对抗性审查阶段共 17 处冲突的裁决，实现阶段不得重新发明与裁决相悖的方案。
 
 ---
 
@@ -14,18 +14,21 @@
 | 构建 | **Vite**（Rolldown 打包器） | 8.0.x | 需 Node 20.19+ / 22.12+ |
 | 框架 | **React** + TypeScript | 19.2.x / TS 6.0.x | `@vitejs/plugin-react` 6.x |
 | 样式 | **Tailwind CSS v4**（`@theme` 即设计令牌）+ 少量原生 CSS keyframes | 4.3.x | 令牌=原生 CSS 变量，canvas 引擎可 `getComputedStyle` 读同一组变量 |
-| UI 动效 | **motion**（`motion/react`） | 12.x | 弹簧/入退场/编排 |
-| 噪声 | **simplex-noise** | ~2KB | 或自带 OpenSimplex2 实现（专利已过期，无风险） |
+| UI 动效 | **motion**（`motion/react`） | 12.x | 弹簧/入退场/编排；**仅限 CSP 安全子集**（§14-13） |
+| 图标 | **@phosphor-icons/react** | 2.x | tree-shake 后按用量 ~5KB 计入预算（风格约束 §6 强制全站唯一图标库） |
+| 噪声 | **自带 OpenSimplex2 实现**（~150 行详注） | — | 裁决不引 simplex-noise 包，保"引擎零依赖"叙事一致；simplex 专利已过期无风险 |
 | i18n | **自研轻量方案**（<80 行） | — | 零依赖、完全类型安全、最利隐私审计 |
 | 状态管理 | React 内建（useState/useReducer + Context） | — | 不引 zustand |
-| 消散/极光引擎 | **自研**（零依赖，~400 行带详注 TS） | — | <15KB min+gz |
+| 消散/极光引擎 | **自研**（零运行时依赖，~400 行带详注 TS） | — | <15KB min+gz |
+| 构建期工具 | cn-font-split（字体切片）、子集器 | — | 仅 devDependencies，不进运行时 |
 
 **明确不引入**：Next.js（纯客户端单页站用不上 SSR/RSC，CLAUDE.md 中 Vite/Next 矛盾以 Vite 裁决，需更新 CLAUDE.md）、
 GSAP（SplitText 路线已废弃，§14-1）、three.js/pixi.js（百 KB 级，为单一特效不划算）、
 react-i18next/lingui（对 <100 条文案过度设计）、zustand、任何 analytics/error-tracking SDK。
 
-**体积预算（gzip）**：首屏 JS ≤ 90KB（React ~45 + motion ~18 + 应用 ~25）；CSS ≤ 20KB；
-首屏字体精确子集 ≤ 100KB；输入区 CJK 切片按需加载不计入首屏。4G 网络 LCP < 1.5s。
+**体积预算（gzip）**：首屏 JS ≤ 95KB（React ~45 + motion ~18 + 图标 ~5 + 应用含 7 语言文案与引擎 ~27）；
+CSS ≤ 20KB；首屏字体精确子集 ≤ 100KB；输入区 CJK 高频切片集（目标 ≤2MB）为**空闲固定预取**、
+不计入首屏（§14-12）。4G 网络 LCP < 1.5s。
 
 ---
 
@@ -70,6 +73,11 @@ idle ──focus──▶ typing ──长按──▶ charging ──蓄力满+
 idle/typing ──空输入长按蓄力满──▶ breathing（纯呼吸仪式）──▶ idle
 ```
 
+`charging` 有两种进入模式（同一状态，参数不同）：
+**长按模式**（按住 2.5–3s，呼吸引导，提前松手/移出=取消）与
+**快速模式**（单击按钮或 textarea 内 Ctrl/Cmd+Enter → 0.8s 短预备自动完成，"深呼吸——"文案）。
+两者蓄力满都进入 `releasing`。
+
 | 状态 | UI | 极光 | 焦点 |
 |---|---|---|---|
 | `idle` | 输入框就绪、placeholder 轮换 | 正常漂移 | 桌面 autofocus，移动端不弹键盘 |
@@ -94,8 +102,8 @@ createDissolveEngine(canvas: HTMLCanvasElement, opts: {
   prewarm(): Promise<void>;       // 空闲时：编译 shader、预分配 buffer
   dissolve(spec: {
     cells: GlyphRaster[];         // 镜像层光栅化结果（§4.2，按行分块）
-    theme: FxTheme;               // 从 CSS 变量读取的 {ember, ash, glow}
-    durationCap: number;          // 总时长钳制（§6 参数表）
+    theme: FxTheme;               // {ember, ash, glow} ← 风格约束 §1.3 的 --fx-* 三变量
+    durationCap: number;          // 总时长 T_total（§6 的 durationCap 函数，4–10s）
     onPhase(p: 'sweep'|'tail'): void;
     onComplete(): void;
   }): { accelerate(): void; dispose(): void };
@@ -119,8 +127,10 @@ WebGL 点精灵路线桌面可跑 50k–200k@60fps，恰在舒适区；GPGPU/Web
 ### 4.1 端到端管线
 
 ```
-[0 预热] 空闲时创建 GL 上下文（alpha:true, premultipliedAlpha:true, antialias:false）、
-        编译 shader、按最高档预算预分配 Float32Array(SoA) 与 GPU buffer
+[0 预热] 空闲时（统一 idle() 封装：rIC 可用则用，否则 setTimeout ~200ms——rIC 在全部
+        稳定版 Safari 默认不可用，禁止裸调）创建 GL 上下文（alpha:true,
+        premultipliedAlpha:true, antialias:false）、编译 shader、按最高档预算
+        预分配 Float32Array(SoA) 与 GPU buffer
 [1 触发] 蓄力满+松手 → 读 textarea.value + getComputedStyle（font 简写/行高/颜色）→ 锁定输入
         → await document.fonts.ready（textarea 已用该字体渲染过，此为零成本保险）
 [2 光栅化] 镜像层方案（§4.2）→ 离屏 canvas 逐行 fillText，尺寸 = 内容盒 × clamp(dpr,1,2)
@@ -128,9 +138,13 @@ WebGL 点精灵路线桌面可跑 50k–200k@60fps，恰在舒适区；GPGPU/Web
         → 位置加 ±k/2 抖动去网格感 → 逐像素读 RGB 作为粒子基色（emoji 保色，§14-10）
         → 超预算按 budget/估算数 概率均匀抽稀（保字形密度，优于加大 k）
         → 完毕立即 canvas.width=0 释放（iOS canvas 内存池）
-[4 交接] DOM 文字 color:transparent（保布局占位）→ 显示全屏 fixed、pointer-events:none
-        的 WebGL 覆盖层，粒子初始位置精确对齐原文字（采样坐标/dpr + 元素页面偏移）
-[5 循环] rAF；dt=clamp(now-prev,0,33ms)；燃烧前沿波次激活（delay 字段）；半隐式欧拉积分（§4.3）
+[4 交接] **逐行渐进交接**（不是整体 color:transparent）：燃烧前沿到达某行时，该行
+        DOM 文字才转 transparent、其粒子开始激活；前沿未到的行保持 DOM 渲染（清晰可读）
+        ——"前 1s 字仍可辨"由 DOM 行保证，粒子不承担静态可读任务（§14-15）。
+        WebGL 覆盖层全屏 fixed、pointer-events:none；粒子初始位置 =
+        内容坐标系采样坐标/dpr − scrollTop + 元素视口偏移（滚动映射见 §4.2）
+[5 循环] rAF；dt=clamp(now-prev,0,33ms)；燃烧前沿波次激活（delay 字段，**u<0 即未激活
+        的粒子不渲染**，u 钳制 ≥0）；半隐式欧拉积分（§4.3）
         → 脏区段 bufferSubData → drawArrays(POINTS)
         → fragment shader：smoothstep 软圆盘 × 颜色 ramp(u) × alpha(u)，预乘 alpha 普通混合
         （禁纯加色——浅色主题下粒子会不可见）
@@ -147,9 +161,16 @@ Range API 取每行几何，逐行 fillText 到离屏 canvas。
 
 - **canvas font 串必须从 `getComputedStyle` 拼装**，与 CSS 字体链逐字一致——
   子集外字符的回退字形在 DOM 与 canvas 间自动保持一致（根除"粒子长在错的地方"）。
+- **滚动几何（镜像 div 的两个经典翻车点，规格强制）**：
+  ① 镜像 div 宽度取 `textarea.clientWidth`（**已扣除滚动条**，不是 offsetWidth），
+  并复刻 `overflow-y`/`scrollbar-gutter` 设置——否则滚动条出现后折行位置整体错位；
+  ② 交接瞬间执行 `mirror.scrollTop = textarea.scrollTop`；行几何与粒子坐标统一在
+  **内容坐标系**计算，渲染时再减 scrollTop 映射到视口。
 - **超长文本**：按行分块光栅化（每块 ≤ 4096² 像素预算，兼容 iOS 15–17 canvas 上限），
-  燃烧前沿从首行扫到末行，镜像层随前沿缓慢自动滚动（"风读到哪里，吹散到哪里"）。
-  此点需在 alpha 阶段做原型验证。
+  燃烧前沿从首行扫到末行，镜像层随前沿缓慢自动滚动（"风读到哪里，吹散到哪里"，
+  前沿位置是 elapsed time 的确定性函数，React 侧可开环驱动滚动）。
+- **alpha 原型验证清单**：长文本分块光栅化；**滚动状态下交接无跳变**；
+  滚动条平台（Windows/Android 经典滚动条）折行一致性。
 - 字素簇安全：canvas 光栅化天然规避 ZWJ/肤色修饰符拆分问题（无需 Intl.Segmenter 拆字）。
 
 ### 4.3 物理数学模型
@@ -160,7 +181,13 @@ Range API 取每行几何，逐行 fillText 到离屏 canvas。
 偏导用中心差分：`∂ψ/∂x ≈ [ψ(x+ε)−ψ(x−ε)]/2ε`，ε≈1–3px；
 时变用 3D simplex `ψ(x·s, y·s, t·τ)`，s≈0.002–0.005 px⁻¹（涡旋尺度），τ≈0.1–0.3 s⁻¹；
 叠 2–3 八度 `ψ = Σ 0.5^k·noise(2^k·s·p, t)`，高频八度给灰烬细碎抖动。
-成本：每粒子每帧 4 次 simplex 求值（40k 粒子约 2–5ms，预算内）。
+
+**成本模型（裁决：粗网格求值，与粒子数解耦，§14-14）**：逐粒子求 curl 是
+每粒子每帧 4 次/八度 × 2–3 八度 = 8–12 次 simplex（40k 粒子 ≈ 480k 次/帧 ≈ 10–19ms，
+**会撑爆帧预算**，禁止采用）。改为：每帧在覆盖活跃粒子包围盒的粗网格
+（单元 ~24px，典型 ≤ 60×40 = 2400 点）上求 curl 场缓存，粒子做双线性插值采样
+——网格 2400 点 × 12 次 ≈ 28.8k 次/帧 < 1ms，八度数随便加；粒子侧仅插值（廉价）。
+§13 验收含风场求值耗时微基准断言。
 
 **每粒子受力**（向右上飘升的"释然"叙事，方向随主题可配）：
 
@@ -182,15 +209,24 @@ p ← p + v·dt             // dt 必须 clamp ≤ 33ms（切回标签页防瞬�
 
 （Verlet 适合约束系统，对自由飘散粒子无优势，不采用。）
 
-**生命周期与淡出**：每粒子 `life L ∈ [2.5, 4.5]s` 随机（按 §6 统一时长口径），
-`u = (age−delay)/L`；
-alpha `α(u) = α₀·(1 − smoothstep(0.45, 1, u))`——前 45% 生命期满格（"字还在"），后程加速消散；
+**时长合成模型（自洽闭式，§14-16 裁决，单测必须断言）**：
+
+```
+T_total = durationCap = clamp(4s + 字数 × 3ms, 4s, 10s)   // 50 字≈4.2s，2000 字钳到 10s
+L_max   = clamp(0.45 × T_total, 2.0s, 4.5s)               // 寿命随总时长缩放
+L       ∈ [0.55, 1.0] × L_max（每粒子随机）
+T_sweep = T_total − 0.3s − L_max                           // 恒等式 ⇒ 最后一粒粒子
+delay   = d_norm × T_sweep + rand(0, 0.3s)                 //   消亡时刻 ≤ T_total 恒成立
+d_norm  = (0.4·x_norm + 1.4·y_norm) / max_over_content(0.4·x + 1.4·y)  // 按实际内容归一化到 [0,1]
+```
+
+校验：T_total=4s → L_max=2.0s、T_sweep=1.7s（短句近乎整体一起飘走，符合直觉）；
+T_total=10s → L_max=4.5s、T_sweep=5.2s。消散波从左上向右下扫过（风吹过书页）。
+
+**淡出曲线**：`u = clamp((age−delay)/L, 0, 1)`（**u<0 不渲染**，该行由 DOM 承担显示）；
+alpha `α(u) = α₀·(1 − smoothstep(0.45, 1, u))`——前 45% 生命期满格，后程加速消散；
 尺寸 `s(u) = s₀·(1+0.4u)·(1−u²)`——先微膨化再坍缩归零，s₀ ≈ k×dpr 略大（盖住采样间隙）；
 可选余烬闪烁 `α *= 0.85+0.15·sin(13t+seed)`（仅前 25% 生命期）。
-
-**燃烧前沿（长文本统一系统，不分批）**：
-`delay = (x_norm×0.4 + y_norm×1.4)×T_sweep + rand(0~0.3s)`——
-消散波从左上向右下扫过（风吹过书页），无接缝且摊平每帧激活数。
 
 **颜色**：`c(u) = 基色 →(u:0~0.2)→ --fx-ember 暖金橙 →(0.2~0.55)→ --fx-ash 暖灰白 → 透明`，
 shader 内 mix 链实现；ramp 三色从 CSS 变量读取（主题契约见风格约束 §1.3），换肤=换变量。
@@ -204,6 +240,13 @@ F=24px、dpr=2 时 k=2 ≈ 144 粒/汉字（笔画清晰）、k=3 ≈ 64 粒、k
 ---
 
 ## 5. 性能分级与自适应（三层检测）
+
+**预算语义（裁决，§14-15）**：粒子预算 = **并发活跃粒子峰值**（渲染容量口径，与 §5
+微基准的推导一致），不是单次释放总量。引擎用 SoA 槽位池按波次复用：死亡粒子槽位
+回收给后续激活波次，`N_concurrent ≈ N_total × L_avg / (T_sweep + L_avg)`。
+抽稀按并发口径计算（2000 字 k=3 场景：总量 128k → 并发 ≈51k → 普通桌面 20k 预算
+仅需抽稀 ~2.6×，保留 ~25 粒/汉字，处于可辨边界；且逐行渐进交接下静态可读由 DOM
+行承担，粒子密度只影响"消散中"的观感）。
 
 1. **静态信号**（同步零成本）：hardwareConcurrency、deviceMemory（仅 Chromium，
    undefined 按 4GB 假设**不降档**）、dpr + `pointer:coarse`。
@@ -220,9 +263,9 @@ F=24px、dpr=2 时 k=2 ≈ 144 粒/汉字（笔画清晰）、k=3 ≈ 64 粒、k
 
 | 参数 | 值 |
 |---|---|
-| 粒子预算 | 高端桌面 **40k**（k=2，开辉光 pass）/ 普通桌面 **20k**（k=3）/ 高端移动 **12k**（k=4，dpr≤2）/ 低端移动 **5k**（k=5–6，dpr≤1.5，寿命-30%）/ Canvas2D 兜底 **≤2.5k** |
-| 消散总时长 | 短文本（≤50 字）≈ **4–6s**；随长度增长（T_sweep 1.5→6s）；**钳制 10s**；慢速模式 ~20s 为 P2 设置项 |
-| 粒子寿命 | L ∈ [2.5, 4.5]s |
+| 粒子预算（**并发活跃峰值**，§5） | 高端桌面 **40k**（k=2，开辉光 pass）/ 普通桌面 **20k**（k=3）/ 高端移动 **12k**（k=4，dpr≤2）/ 低端移动 **5k**（k=5–6，dpr≤1.5，寿命-30%）/ Canvas2D 兜底 **≤2.5k** |
+| 消散总时长 | `durationCap = clamp(4s + 字数×3ms, 4s, 10s)`；慢速模式 ~20s 为 P2 设置项 |
+| 粒子寿命 | `L_max = clamp(0.45×T_total, 2.0, 4.5)s`，L ∈ [0.55,1]×L_max（§4.3 闭式模型） |
 | 蓄力长按 | 2.5–3s；快速单击路径预备 0.8s |
 | 留白 | 1.5–2s；安慰语停留 3–4s |
 | reduced-motion 降级 | **1.2s** opacity+blur 淡出（全站唯一口径） |
@@ -250,7 +293,8 @@ P2 升级 WebGL mesh gradient 时的协同预案：极光与粒子**各自独立
 
 - 每语言一个 TS 模块：`messages/zh-CN.ts` 等，`satisfies Record<MsgKey, string>`
   以 zh-CN 为基准 keyof 派生类型——键名/参数完全类型安全。
-- `import('./messages/' + locale)` 动态导入按语言代码分割（走 script-src，不受 connect-src 限制）。
+- **7 语言全部静态打包进主包**（合计 <10KB gzip，§14-17 裁决）：不做动态 import——
+  消除"加载后请求"面，语言切换离线可用，支撑"断网照常工作"话术。
 - 检测：遍历 `navigator.languages` 匹配；中文消歧 `zh-Hant/zh-TW/zh-HK/zh-MO → zh-TW`，
   `zh/zh-Hans/zh-CN/zh-SG → zh-CN`；其余取主标签；未命中回退 en。
 - 手动切换写 `localStorage('exhale.locale')`（白名单键），优先于 navigator。
@@ -265,7 +309,7 @@ P2 升级 WebGL mesh gradient 时的协同预案：极光与粒子**各自独立
 
 ```
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; webrtc 'block'
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   X-Frame-Options: DENY
@@ -277,22 +321,40 @@ P2 升级 WebGL mesh gradient 时的协同预案：极光与粒子**各自独立
   Cache-Control: public, max-age=0, must-revalidate
 ```
 
-`connect-src 'none'`：浏览器层面禁止一切 fetch/XHR/WebSocket/sendBeacon——
-**技术上不可能外发数据**。Vite 产物无内联 script，无需 'unsafe-inline'；
-JS 经 CSSOM 设置样式不受 style-src 限制（motion 兼容）。
+`connect-src 'none'` + `webrtc 'block'`（CSP3，不支持的浏览器静默忽略）：
+浏览器层面封锁 fetch/XHR/WebSocket/sendBeacon/WebRTC 等**程序化网络通道**。
+对外话术用这份可复核清单，**不写"技术上不可能外发"**（绝对化断言可被证伪）。
+
+**已知残余通道及为何可接受**：① 顶层导航（window.location）CSP 管不住——但它是
+用户可见的整页跳转，且开源代码可审计无此类代码；② 同源静态资源加载（字体预取、
+页面资源）落入托管方日志——已通过"固定预取清单与输入无关"（§14-12）消除信息量；
+③ 浏览器自带功能（云输入法、翻译、拼写检查）不受页面控制——能关的已用属性关闭
+（spellcheck/translate 等，见第三层）。主动列出残余面比绝对化承诺更经得起审计。
+
+Vite 产物无内联 script，无需 'unsafe-inline'；JS 经 CSSOM（element.style）设置样式
+不受 style-src 限制。**motion 仅限 CSP 安全子集**（§14-13）：禁用 AnimatePresence
+`mode="popLayout"`、view transitions、optimized appear 等会动态注入 `<style>` 的功能
+（静态 _headers 无法签发 per-request nonce，注入会被 style-src 'self' 静默拦截）；
+§13 以"CSP 违例数 = 0"断言兜底。
 （若未来引入需 fetch 的资源再放宽为 `connect-src 'self'`，并同步更新对外话术。）
 
 **第二层——零第三方**：无 analytics/错误上报/RUM；字体全自托管；
 自定义域走 Cloudflare 代理时**必须关闭** Rocket Loader / Email Obfuscation / Browser Insights。
 
-**第三层——输入数据生命周期**：用户输入只活在 React state（内存）→ 离屏 canvas →
-TypedArray → GPU，无任何序列化出口；释放后立即清空；textarea 必须设
+**第三层——输入数据生命周期**：用户输入只活在 React state（内存）→
+**releasing 期间的镜像 DOM 文本（≤10s，动画结束随 textarea.value 一并立即清除）** →
+离屏 canvas → TypedArray → GPU，无任何序列化出口；textarea 必须设
 `spellcheck="false"`（**Chrome 增强拼写检查会把文本发给 Google**）、`autocomplete="off"`、
-`autocorrect="off"`、`writingsuggestions="false"`；不注册 Service Worker（v1，§14-8）；
+`autocorrect="off"`、`writingsuggestions="false"`；
+**html 根元素与镜像层均设 `translate="no"`**（整页翻译对 DOM 文本节点生效——
+否则开了自动翻译的用户在释放瞬间，倾诉全文会被发给翻译服务；站点自带 7 语言，
+机翻只会破坏体验，全局禁用无代价）；不注册 Service Worker（v1，§14-8）；
 错误处理不得把 textarea 值带进任何堆栈/日志。
 
-**第四层——开源可审计**：README/About 声明四件事：代码开源、CSP 禁网可查、
-本地存储仅两个偏好键、依赖清单极小可人工审计。
+**第四层——开源可审计**：README/About 声明四件事：代码开源、CSP 封锁程序化网络通道可查、
+本地存储 = **localStorage 两个偏好键（语言、声音）+ sessionStorage 一个性能档位缓存
+（关闭标签页即消失，不含任何输入内容）**——与 §6 白名单严格一致、60 秒可复现，
+依赖清单极小可人工审计。
 
 **声音方案与 CSP 兼容（§14-5 裁决）**：音效用 **Web Audio 纯合成**
 （白噪声→低通滤波+LFO 调制=风声，释放瞬间推高截止频率与增益），
@@ -340,6 +402,8 @@ Pages 路线同样可用（构建命令/输出目录配置即可，无需 wrangl
 
 WebGL2 → WebGL1 → Canvas2D 三级回退链覆盖基线内 100% 设备；WebGPU 不使用（2026-06 覆盖仍 ~70-80%）。
 iOS canvas 单块 ≤4096²（兼容 iOS 15–17 存量设备虽低于基线，回退链仍可工作）。
+**空闲调度统一 `idle()` 工具封装**（rIC 可用则用，否则 `setTimeout(fn, ~200ms)` 回退）——
+`requestIdleCallback` 在全部稳定版 Safari 默认不可用，**禁止裸调**。
 
 ---
 
@@ -349,18 +413,20 @@ iOS canvas 单块 ≤4096²（兼容 iOS 15–17 存量设备虽低于基线，�
 |---|---|---|
 | 帧率 | 消散全程 p75 帧时 ≤ 18ms（≈55fps+），**低端安卓（4GB 千元机）为验收设备** | rAF 采样埋点（仅 dev 构建），真机矩阵：低端安卓 / 中端 iPhone / 桌面 |
 | 内存 | 连续 50 次释放，JS heap 增长 < 10% | Playwright + CDP `performance.memory` 自动化 |
-| 隐私 | 页面加载完成后**网络请求数 = 0**；CSP 头与 §9 完全一致；localStorage 仅白名单两键 | Playwright E2E 断言（CI 必跑，防回归——这是对外承诺） |
+| 隐私 | **输入与释放全流程网络请求数 = 0**（空闲预取完成后）；全程仅同源静态 GET 且请求清单固定、与输入内容无关；CSP 头与 §9 完全一致且 **CSP 违例数 = 0**（监听 securitypolicyviolation）；localStorage 仅白名单两键、**sessionStorage 键集合锁死为 {exhale.perf}**；`spellcheck="false"` 与 `translate="no"` 属性存在 | Playwright E2E 断言（CI 必跑，防回归——这是对外承诺） |
 | 体积 | §1 预算表 | CI bundle-size 检查 |
 | 无障碍 | reduced-motion 降级可用、键盘全流程可达、axe 无严重违例 | Playwright + axe-core |
 | 视觉 | 消散动画在 3 主题色/2 模式下不可见性检查（浅色主题粒子必须可见） | 截图对比 |
 | i18n | 7 语言全键覆盖（类型系统保证）+ 母语者人工审校安慰语 | tsc + 人工 |
 
 引擎单测：噪声场无散度数值验证（div v ≈ 0）、积分稳定性（dt=33ms 极端值）、
-采样抽稀均匀性、粒子池复用无泄漏。
+采样抽稀均匀性、粒子池复用无泄漏、
+**时长闭式断言（T_sweep 取最大值时最后一粒粒子消亡时刻 ≤ durationCap）**、
+**风场粗网格求值耗时微基准（< 1ms/帧）**。
 
 ---
 
-## 14. 冲突裁决记录（调研阶段 10 处矛盾的最终口径）
+## 14. 冲突裁决记录（最终口径：调研冲突 1–11 + 对抗性审查裁决 12–17）
 
 | # | 冲突 | 裁决 | 理由 |
 |---|---|---|---|
@@ -372,9 +438,15 @@ iOS canvas 单块 ≤4096²（兼容 iOS 15–17 存量设备虽低于基线，�
 | 6 | 繁中/日文走 Google Fonts CDN vs 全自托管 | **全自托管** + cn-font-split 切片（含 TC 与 Klee One），接受构建工作量 | 同上；字体 CDN 请求泄漏 IP/Referer |
 | 7 | localStorage 键口径（仅 locale vs +sound） | 白名单两键 `exhale.locale`/`exhale.sound` + sessionStorage `exhale.perf`；对外声明同步此清单 | 声明与实现必须严格一致，"60 秒可复现" |
 | 8 | "飞行模式照样工作"承诺 vs 不注册 SW | v1 无 SW；话术弱化为"**页面打开后**断网照常工作"；PWA/SW 为 P2 评估 | 无 SW 时刷新即证伪原话术；审计面优先 |
-| 9 | 「谢谢」彩蛋 vs 不读取输入原则 | **删除该彩蛋**；保留深夜主题/空输入呼吸仪式/3% 纸鹤/连续第 5 件（均不读输入内容） | 原则一旦有例外，对外叙事即不成立；写进开发文档防止后人复加 |
+| 9 | 「谢谢」彩蛋 vs 不读取输入原则 | **删除该彩蛋**；深夜主题与空输入呼吸仪式保留 v1（已有完整规格）；**3% 纸鹤、连续第 5 件 → 移入 P2 池，规格届时补**（均不读输入内容） | 原则一旦有例外，对外叙事即不成立；写进开发文档防止后人复加；无规格的功能不得留在 v1 范围 |
 | 10 | emoji 单色化 vs 彩色 | 采样时**逐像素读 RGB 作粒子基色**，ramp 从基色出发 | 颜色是静态属性只上传一次，零每帧成本；彩色 emoji 保色更治愈 |
-| + | 文本上限 500 vs 5000 | **2000 字**（§6） | 倾诉可能很长（情感）；行分块+抽稀技术可承受（技术）；10s 时长钳制内可完成（体验) |
+| 11 | 文本上限 500 vs 5000 | **2000 字**（§6） | 倾诉可能很长（情感）；行分块+并发预算技术可承受（技术）；10s 时长钳制内可完成（体验） |
+| 12 | CJK 字体按需切片 vs「零网络请求」承诺（**blocker**：unicode-range 按需请求泄漏输入字符区段，已知攻击类别） | **空闲固定预取高频切片集**（清单固定、与输入无关，覆盖常用字 ≈98%，目标 ≤2MB，超标降级为输入区系统字体）；验收口径改为"输入与释放全流程零请求" | 隐私可验证性 > 字体体验 > 流量成本；请求模式必须与输入内容零相关 |
+| 13 | motion 部分功能注入 `<style>` vs `style-src 'self'`（静态托管无 nonce） | motion 仅限安全子集：禁 popLayout / view transitions / optimized appear；CI 断言 CSP 违例=0 | CSP 不可放宽，只能反向约束库用法 |
+| 14 | curl noise 逐粒子求值成本（8–12 次/粒/帧）撑爆帧预算 | **粗网格求 curl + 粒子双线性插值**，成本与粒子数解耦 | 风场是低频场，网格插值视觉无损，<1ms/帧 |
+| 15 | 一次性整体交接 + 总量抽稀 → 长文本"前 1s 字仍可辨"失守 | **逐行渐进交接**（前沿到行才转粒子，未到行保持 DOM）；预算语义=**并发活跃峰值**，槽位池按波次复用 | 静态可读交给 DOM，粒子只负责"消散中"；并发口径使抽稀率从 ~15% 提升到 ~38% |
+| 16 | 燃烧前沿公式与 10s 钳制数学矛盾（字面最大 15.6s） | §4.3 闭式模型：d_norm 按内容归一化、`T_sweep = T_total − 0.3 − L_max`、`L_max = clamp(0.45×T_total, 2, 4.5)s`，恒等式保证不超 cap | 三参数互为约束必须由一个恒等式收口，单测断言 |
+| 17 | i18n 动态 import 产生加载后请求 vs 离线/零请求叙事 | 7 语言文案**全部静态打包**（<10KB gzip） | 体积代价可忽略，消除一整类请求面 |
 
 ---
 
@@ -382,8 +454,8 @@ iOS canvas 单块 ≤4096²（兼容 iOS 15–17 存量设备虽低于基线，�
 
 | 版本 | 内容 |
 |---|---|
-| `0.1.0-alpha.1` | 脚手架 + 设计令牌 + 消散引擎原型（镜像层光栅化验证、单语言） |
+| `0.1.0-alpha.1` | 脚手架 + 设计令牌 + 消散引擎原型（镜像层光栅化/滚动交接验证清单 §4.2、单语言） |
 | `0.1.0-alpha.2` | 完整风格落地（极光/毛玻璃/赛璐璐/图标）+ 七态状态机 + 蓄力交互 |
-| `0.2.0-beta.1` | i18n 七语言 + 无障碍全链路 + 音效合成 + 性能分级 |
+| `0.2.0-beta.1` | i18n 七语言 + 无障碍全链路 + 音效合成 + 性能分级 + 字体切片预取管线 |
 | `0.3.0-rc.1` | 验收矩阵全绿（性能/隐私/体积 CI）+ 文档完备 |
-| `1.0.0` | 发布；P2 池：WebGL 极光、慢速模式、换肤 ramp、PWA、吉祥物 |
+| `1.0.0` | 发布；P2 池：WebGL 极光、慢速模式、换肤 ramp、PWA、吉祥物、3% 纸鹤彩蛋、连续第 5 件彩蛋（后两项规格届时补，见 §14-9） |

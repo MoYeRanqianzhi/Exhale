@@ -6,7 +6,7 @@
 
 - [ ] 设计文档对抗性自审（critic agents）
 - [ ] **等待用户审阅设计文档** —— 批准后才进入实现计划
-- [ ] 用户批准后：更新 CLAUDE.md（移除 Next.js，锁定 Vite）
+- [ ] 用户批准后：更新 CLAUDE.md（移除 Next.js 锁定 Vite；部署表述改为「Cloudflare Workers static assets（Pages 亦可）」）
 
 ## 未开始（实现阶段，需设计批准后）
 
@@ -15,7 +15,7 @@
 - [ ] 粒子特效引擎核心模块
 - [ ] UI 组件与页面
 - [ ] i18n 七语言文案
-- [ ] Cloudflare Pages 部署配置
+- [ ] Cloudflare Workers static assets 部署配置（Pages 亦可，见技术路线 §11）
 
 ## 已完成
 
