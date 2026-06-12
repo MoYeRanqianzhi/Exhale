@@ -268,11 +268,17 @@ export function createDissolveEngine(
       const maxScore = 0.4 + (lineCount > 1 ? 1.4 : 0);
 
       /**
-       * 扫掠跨度：从起点到最后一行（分母防 0）。
+       * 扫掠跨度（双向扩散版）：取起点到首行/末行两个方向距离的较大者（分母防 0）。
+       *
+       * 验收复测发现：上方已读行若统一 yNorm=0 会"同时点燃"，粒子瞬间铺满
+       * 视口上半部，缺乏渐进感。改为以 startY 为圆心向上下两个方向荡开
+       * （yNorm = |yTop − startY| / sweepSpan）——"风从你看着的地方荡开涟漪"，
+       * 上方行也按距离梯次点燃，视觉叙事更治愈。
        * 提前算好（不依赖 per-pixel 数据），避免在内层循环重复计算。
        */
+      const firstLineY = lineCount > 0 ? rasterLines[0].yTop : 0;
       const lastLineY = lineCount > 0 ? rasterLines[lineCount - 1].yTop : 0;
-      const sweepSpan = Math.max(lastLineY - startY, 1e-6);
+      const sweepSpan = Math.max(startY - firstLineY, lastLineY - startY, 1e-6);
 
       /** 随机源（Math.random，注入式便于未来测试确定性化） */
       const rand = Math.random;
@@ -328,15 +334,14 @@ export function createDissolveEngine(
            * yNorm：基于 sweepStartY 的扫掠进度归一化（Defect 4 修复）。
            *
            * 旧算法：lineIndex / (lineCount - 1) —— 始终从第 0 行开始。
-           * 新算法：以 startY 为原点，按行 yTop 到最后一行的距离归一化：
-           *   - line.yTop < startY → yNorm=0，立即点燃（视口上方已读行，无视觉影响）
-           *   - line.yTop >= startY → (yTop - startY) / sweepSpan ∈ [0, 1]
+           * 新算法（双向扩散）：以 startY 为圆心，按 |yTop − startY| 距离归一化：
+           *   - 上方已读行与下方未读行都按距离梯次点燃，"涟漪从你看着的地方荡开"
            *   - lineCount=1 → yNorm=0（单行纯横向，与修复前一致）
            *
            * sweepSpan 在循环外预算（见上方），分母防零保证不除零。
            */
           const yNorm = lineCount > 1
-            ? Math.max(0, rasterLines[lineIndex].yTop - startY) / sweepSpan
+            ? Math.abs(rasterLines[lineIndex].yTop - startY) / sweepSpan
             : 0;
           /** xNorm：水平位置归一化（0=最左，1=最右） */
           const xNorm = cx / cw;
@@ -435,8 +440,10 @@ export function createDissolveEngine(
          * 燃烧前沿回调（Defect 4 修复：前沿从 startY 开始推进）。
          *
          * progress01 = clamp(simTime / Tsweep, 0, 1)：扫掠进度 0→1
-         * frontierContentY = startY + progress01 × (ch - startY)：
-         *   从 sweepStartY（可见区首行）向 contentHeight（文档底部）线性推进。
+         * frontierContentY = min(ch, startY + progress01 × sweepSpan)：
+         *   按双向扩散的【向下波速】推进（行点燃时刻 = |yTop−startY|/sweepSpan×Tsweep，
+         *   故向下前沿位置 = startY + progress×sweepSpan）——mask 擦除必须与
+         *   可见区行的实际点燃时刻同速，否则文字消失与粒子点燃脱节。
          *
          * 回调触发条件（双门槛，取任一满足即回调）：
          *   - frontierContentY 增长 >4px（多行场景主要触发条件）
@@ -444,7 +451,7 @@ export function createDissolveEngine(
          * 两个门槛同时守卫，避免高频 React setState 抖动。
          */
         const progress01 = Tsweep > 0 ? Math.min(1, simTime / Tsweep) : 1;
-        const newFrontier = startY + progress01 * (ch - startY);
+        const newFrontier = Math.min(ch, startY + progress01 * sweepSpan);
         if (newFrontier > frontierY + 4 || progress01 > lastProgress + 0.02) {
           frontierY = newFrontier;
           lastProgress = progress01;
