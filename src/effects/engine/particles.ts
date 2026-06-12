@@ -76,6 +76,11 @@ export class ParticlePool {
   private readonly freeSlots: number[] = [];
   /** 风场采样复用对象（热路径零 GC，避免每帧每粒子分配临时对象） */
   private readonly scratch = { vx: 0, vy: 0 };
+  /**
+   * step() 返回复用对象（修正案 B：零分配修正）。
+   * 返回复用对象，调用方须在下一次 step 前读取完毕。
+   */
+  private readonly stepResult = { alive: 0, activatedTotal: 0 };
 
   /**
    * @param capacity 池容量——即并发活跃粒子的峰值上限。
@@ -259,7 +264,10 @@ export class ParticlePool {
       this.posY[s] += this.velY[s] * dt;
     }
 
-    return { alive: this.aliveCount, activatedTotal: this.activatedTotal };
+    /* 返回复用对象（修正案 B），调用方须在下一次 step 前读取完毕 */
+    this.stepResult.alive = this.aliveCount;
+    this.stepResult.activatedTotal = this.activatedTotal;
+    return this.stepResult;
   }
 
   /**

@@ -26,6 +26,13 @@ export interface RasterResult {
   blocks: RasterBlock[];
   /** 内容包围盒（内容坐标系），用于 d_norm 归一化与风场网格范围。 */
   contentWidth: number; contentHeight: number;
+  /**
+   * 行几何（内容坐标系）—— 门面 createDissolveEngine 按行索引计算燃烧前沿 y_norm。
+   * 只导出几何信息（yTop / height），不泄漏 text 字段（隐私红线）。
+   * 修正案 A：单行文本用像素 y/contentHeight 会让行内字形高度主导 delay，
+   * 改为按行索引归一化才符合"风按行扫过书页"的语义。
+   */
+  lines: { yTop: number; height: number }[];
 }
 
 /** 行记录：一行文字 + 其内容坐标锚点。 */
@@ -40,7 +47,7 @@ export function rasterizeMirror(mirror: HTMLDivElement, dprIn: number): RasterRe
   const scrollTop = mirror.scrollTop;
   const textNode = mirror.firstChild as Text | null;
   if (!textNode || !textNode.textContent) {
-    return { blocks: [], contentWidth: 0, contentHeight: 0 };
+    return { blocks: [], contentWidth: 0, contentHeight: 0, lines: [] };
   }
   const text = textNode.textContent;
 
@@ -118,5 +125,14 @@ export function rasterizeMirror(mirror: HTMLDivElement, dprIn: number): RasterRe
     });
   }
 
-  return { blocks, contentWidth: maxRight, contentHeight: maxBottom };
+  return {
+    blocks,
+    contentWidth: maxRight,
+    contentHeight: maxBottom,
+    /**
+     * 行几何导出（修正案 A）：内部 LineRec 直接映射，仅保留几何字段。
+     * 门面据此按行索引而非像素 y 计算 d_norm，确保单行文本纯横向扫掠。
+     */
+    lines: lines.map(ln => ({ yTop: ln.yTop, height: ln.height })),
+  };
 }
