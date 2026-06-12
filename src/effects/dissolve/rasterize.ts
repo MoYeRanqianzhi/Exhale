@@ -110,7 +110,19 @@ export function rasterizeMirror(mirror: HTMLDivElement, dprIn: number): RasterRe
     const canvas = document.createElement("canvas");
     canvas.width = Math.min(Math.ceil(width * dpr), MAX_BLOCK_PHYSICAL);
     canvas.height = Math.ceil(blockH * dpr);
-    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    /*
+     * Fix 2 防御（iOS canvas 内存池压力）：
+     * getContext("2d") 在极端内存压力下可能返回 null（iOS Safari 已知行为，
+     * 尤其在短时间创建多个大 canvas 后）。
+     * 返回 null 时跳过该块——引擎空 blocks 路径已被证明安全
+     * （isFinished 首帧 true → onComplete 立即触发）。
+     * 用 canvas.width=0 释放已分配的 canvas 内存。
+     */
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) {
+      canvas.width = canvas.height = 0; /* 释放 canvas 内存 */
+      continue; /* 跳过该块，返回已收集的 blocks（可能为空——引擎安全处理空 blocks） */
+    }
     ctx.scale(dpr, dpr);
     ctx.font = font;
     ctx.textBaseline = "top";
