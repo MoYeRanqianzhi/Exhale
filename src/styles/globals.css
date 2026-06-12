@@ -1,3 +1,13 @@
-/* 全局样式入口。Task 2 将引入 Tailwind v4 与设计令牌。 */
+/* Tailwind v4 入口：先令牌后框架，令牌即 CSS 变量、与 Tailwind 同源。 */
+@import "./tokens.css";
+@import "tailwindcss";
+
 :root { color-scheme: light dark; }
-body { margin: 0; }
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  /* 字体方案（Klee 家族）beta.1 落地；先给可读的系统栈 */
+  font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}

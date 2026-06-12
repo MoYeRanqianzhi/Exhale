@@ -1,0 +1,59 @@
+/**
+ * 设计令牌 —— 全站唯一色彩/动效事实源（风格约束 §1、§7.3）。
+ * 引擎经 getComputedStyle 读取 --fx-* 三个变量（FxTheme 契约，技术路线 §3）。
+ * 注意：消散时长【没有】CSS 令牌，唯一由技术路线 §6 的 durationCap 函数定义。
+ */
+@theme {
+  /* ── 亮色基准色 ── */
+  --color-bg: #FBF7FF;          /* 背景基底：暖白微紫 */
+  --color-ink: #2B2640;         /* 主文字：深靛墨（非纯黑，反模式 §10-4） */
+  --color-ink-2: #5C5577;       /* 次级文字 */
+  --color-accent: #FF6B9A;      /* 主操作色：珊瑚粉（按钮必须配墨字+墨描边） */
+  --color-accent-deep: #D9437A; /* 细图标/细线条用深粉（对白 4.17:1） */
+  --color-star: #FFD166;        /* 强调黄 */
+
+  /* ── 极光五色组（低-中饱和粉彩，永不直接承载文字） ── */
+  --color-aurora-1: #A8E6CF;    /* 薄荷 */
+  --color-aurora-2: #9AD0F5;    /* 天空蓝 */
+  --color-aurora-3: #C3B5F7;    /* 薰衣草 */
+  --color-aurora-4: #FFC4DD;    /* 樱花粉 */
+  --color-aurora-5: #FFE3C8;    /* 蜜桃橙 */
+
+  /* ── 粒子特效令牌（FxTheme 契约：ember/ash/glow 三件套） ── */
+  --color-fx-ember: #FFB37A;    /* 灰烬中段：低饱和暖金橙（禁火红） */
+  --color-fx-ash: #D9D7E0;      /* 灰烬末段：带蓝调暖灰白 */
+  --color-fx-glow: #FFD9A8;     /* 辉光 pass 颜色（仅高端档启用） */
+
+  /* ── 缓动曲线（禁止 linear/默认 ease 用于 UI 位移，§7.3） ── */
+  --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out-bounce-slight: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-in-soft: cubic-bezier(0.55, 0, 1, 0.45);
+
+  /* ── 时长令牌 ── */
+  --dur-micro: 140ms;
+  --dur-fast: 240ms;
+  --dur-base: 320ms;
+  --dur-entrance: 520ms;
+
+  /* ── 圆角令牌（只许用令牌值，§5-7） ── */
+  --radius-card: 24px;
+  --radius-pill: 999px;
+  --radius-small: 12px;
+}
+
+/* 暗色模式（"夜空极光"重设计，非反色——风格约束 §1.2） */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #181530;
+    --color-ink: #F4F1FF;
+    --color-ink-2: #B8B2D9;
+    --color-accent: #5EEAD4;       /* 暗色按钮配深墨字 #14122B */
+    --color-aurora-1: #2EE6A8;
+    --color-aurora-2: #4FC3F7;
+    --color-aurora-3: #9D7BFF;
+    --color-aurora-4: #FF8FB3;
+    --color-fx-ember: #FFC592;
+    --color-fx-ash: #8F8AAD;
+    --color-fx-glow: #FFB37A;
+  }
+}
