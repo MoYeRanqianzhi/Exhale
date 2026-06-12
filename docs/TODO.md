@@ -4,7 +4,24 @@
 
 ## 进行中
 
-- [ ] 编写实现计划（writing-plans），供用户审阅后开工
+- [ ] **等待用户对 alpha.1 做视觉终审**（`npm run dev` 体验；自动化验收 11/12 项已过）
+- [ ] 用户决定分支去向：合并 `feat/0.1.0-alpha.1` → main，或继续在分支上做 alpha.2
+
+## alpha.1 遗留（小项，不阻塞）
+
+- [ ] 验收 #8「切后台暂停」需真机手动复核（visibilitychange 逻辑已实现并有 dt 钳制护栏）
+- [ ] 页面加载后 200ms 内点击释放会静默走 1.2s 降级（prewarm 未完成）——alpha.2 给按钮加就绪态
+- [ ] reduced-motion 下镜像淡出用的 --ease-in-soft 变量在镜像 fixed 元素上的继承确认（目前带 ease-in 回退，工作正常）
+- [ ] Windows 经典滚动条折行一致性已间接验证，真机矩阵验收在 rc.1
+
+## alpha.2 范围（见技术路线 §15）
+
+- [ ] 长按蓄力交互（charging 状态完整实现 + 快速路径 0.8s 预备）
+- [ ] 极光 CSS 光斑背景层 + AuroraController 四态
+- [ ] 毛玻璃/赛璐璐完整风格落地（GlassPanel、贴纸感按钮、高光形状）
+- [ ] 高端档辉光 pass（--fx-glow）
+- [ ] 风场网格缓冲复用（每帧 ~19KB GC，T5 审查 advisory）
+- [ ] 余韵阶段微交互（萤火上浮、安慰语逐字淡入、aurora swell）
 
 ## 未开始（实现阶段）
 
