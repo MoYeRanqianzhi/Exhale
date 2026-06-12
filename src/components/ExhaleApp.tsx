@@ -116,7 +116,7 @@ export function ExhaleApp() {
              * "unused" 错误，换用展开方案：{...({ writingsuggestions: "false" } as Record<string, string>)}
              */
             {...({ writingsuggestions: "false" } as Record<string, string>)}
-            className="w-full rounded-(--radius-card) border-2 border-(--color-ink)
+            className="w-full resize-none rounded-(--radius-card) border-2 border-(--color-ink)
                        bg-white/70 p-4 text-(--color-ink) outline-none
                        focus:ring-4 focus:ring-(--color-accent)/30 dark:bg-white/10"
           />
