@@ -11,3 +11,12 @@ body {
   /* 字体方案（Klee 家族）beta.1 落地；先给可读的系统栈 */
   font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
 }
+
+/* 安慰语 toast 淡入淡出（Tailwind v4 从 @keyframes 名自动生成 animate-* 工具类） */
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@theme {
+  --animate-fade-in: fade-in 0.4s var(--ease-out-soft) both;
+}

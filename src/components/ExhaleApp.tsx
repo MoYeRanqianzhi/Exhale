@@ -21,8 +21,8 @@ import { zhCN as t } from "@/i18n/messages/zh-CN";
 import { useDissolveEffect } from "@/hooks/useDissolveEffect";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 
-/** 页面阶段：idle（输入中）| releasing（消散动画中）| afterglow（安慰语展示） */
-type Phase = "idle" | "releasing" | "afterglow";
+/** 页面阶段：idle（输入中）| releasing（消散动画中） */
+type Phase = "idle" | "releasing";
 
 /** 安慰语池——释放完成后随机抽取一条显示 */
 const AFTERGLOW_POOL = [t.afterglow1, t.afterglow2, t.afterglow3, t.afterglow4, t.afterglow5];
@@ -62,16 +62,12 @@ export function ExhaleApp() {
     ta.value = "";
     ta.readOnly = false;             // 还原可编辑状态
 
-    /* 随机抽取一条安慰语 */
+    /* 随机安慰语 toast：3s 后自动消失 */
     setComfort(AFTERGLOW_POOL[Math.floor(Math.random() * AFTERGLOW_POOL.length)]);
-    setPhase("afterglow");
+    setPhase("idle");                // 直接回到输入态，不跳转 afterglow 页
+    ta.focus();                      // 自动聚焦，用户可立即再次输入
+    setTimeout(() => setComfort(""), 3000);
   }, [phase, release]);
-
-  /** "再说一件"回调——回到 idle 状态，自动聚焦 textarea */
-  const onAgain = useCallback(() => {
-    setPhase("idle");
-    taRef.current?.focus();
-  }, []);
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-2xl flex-col items-center justify-center gap-6 p-6">
@@ -94,66 +90,57 @@ export function ExhaleApp() {
         style={phase === "releasing" ? { pointerEvents: "auto" } : undefined}
       />
 
-      {/* ── idle / releasing 阶段：输入区 + 释放按钮 + 隐私行 ── */}
-      {phase !== "afterglow" && (
-        <>
-          {/* sr-only label：屏幕阅读器用户看到的 textarea 标签（§10） */}
-          <label htmlFor="exhale-input" className="sr-only">{t.placeholder}</label>
-          <textarea
-            id="exhale-input"
-            ref={taRef}
-            rows={6}
-            maxLength={2000}                    /* 文本上限（裁决 §14-11） */
-            placeholder={t.placeholder}
-            /* ── 隐私红线四件套（§9 第三层）：浏览器侧通道全部关闭 ── */
-            spellCheck={false}
-            autoComplete="off"
-            autoCorrect="off"
-            /*
-             * writingsuggestions="false"：非标准属性，用于禁用 Edge AI 写作建议。
-             * Edge 的 AI 写作建议会将文本上传到微软服务器分析，违反隐私红线。
-             * React 19 类型可能已支持小写未知属性——若 @ts-expect-error 报
-             * "unused" 错误，换用展开方案：{...({ writingsuggestions: "false" } as Record<string, string>)}
-             */
-            {...({ writingsuggestions: "false" } as Record<string, string>)}
-            className="w-full resize-none rounded-(--radius-card) border-2 border-(--color-ink)
-                       bg-white/70 p-4 text-(--color-ink) outline-none
-                       focus:ring-4 focus:ring-(--color-accent)/30 dark:bg-white/10"
-          />
-          {/* 释放按钮：胶囊形 + 墨描边 + accent 底色 + 按压缩放（§5-7） */}
-          <button
-            type="button"
-            onClick={onRelease}
-            disabled={phase === "releasing"}
-            className="rounded-(--radius-pill) border-2 border-(--color-ink)
-                       bg-(--color-accent) px-8 py-3 font-bold text-(--color-ink)
-                       transition-transform duration-(--dur-fast) active:scale-95"
-          >
-            {t.releaseButton}
-          </button>
-          {/* 隐私承诺一行 */}
-          <p className="text-sm text-(--color-ink-2)">{t.privacyLine}</p>
-        </>
-      )}
+      {/* ── 输入区 + 释放按钮 + 隐私行（始终显示，不随阶段切换隐藏） ── */}
+      {/* sr-only label：屏幕阅读器用户看到的 textarea 标签（§10） */}
+      <label htmlFor="exhale-input" className="sr-only">{t.placeholder}</label>
+      <textarea
+        id="exhale-input"
+        ref={taRef}
+        rows={6}
+        maxLength={2000}                    /* 文本上限（裁决 §14-11） */
+        placeholder={t.placeholder}
+        /* ── 隐私红线四件套（§9 第三层）：浏览器侧通道全部关闭 ── */
+        spellCheck={false}
+        autoComplete="off"
+        autoCorrect="off"
+        {...({ writingsuggestions: "false" } as Record<string, string>)}
+        className="w-full resize-none rounded-(--radius-card) border-2 border-(--color-ink)
+                   bg-white/70 p-4 text-(--color-ink) outline-none
+                   focus:ring-4 focus:ring-(--color-accent)/30 dark:bg-white/10"
+      />
+      {/* 释放按钮：胶囊形 + 墨描边 + accent 底色 + 按压缩放（§5-7） */}
+      <button
+        type="button"
+        onClick={onRelease}
+        disabled={phase === "releasing"}
+        className="rounded-(--radius-pill) border-2 border-(--color-ink)
+                   bg-(--color-accent) px-8 py-3 font-bold text-(--color-ink)
+                   transition-transform duration-(--dur-fast) active:scale-95"
+      >
+        {t.releaseButton}
+      </button>
+      {/* 隐私承诺一行 */}
+      <p className="text-sm text-(--color-ink-2)">{t.privacyLine}</p>
 
-      {/* ── afterglow 阶段：安慰语 + "再说一件"按钮 ── */}
-      {phase === "afterglow" && (
-        <div className="flex flex-col items-center gap-4">
-          <p className="text-xl">{comfort}</p>
-          <button type="button" onClick={onAgain}
-            className="text-(--color-ink-2) underline-offset-4 hover:underline">
-            {t.again}
-          </button>
+      {/*
+       * ── 安慰语 toast：释放完成后浮现 3s 自动消失 ──
+       * 不替换输入区，而是在输入区上方短暂显示安慰语。
+       */}
+      {comfort && (
+        <div className="fixed top-8 animate-fade-in rounded-(--radius-card)
+                        bg-white/80 px-6 py-3 text-lg text-(--color-ink)
+                        shadow-lg backdrop-blur-md dark:bg-white/15">
+          {comfort}
         </div>
       )}
 
       {/*
        * ── 屏幕阅读器播报区域（§10）──
-       * 视觉隐藏（sr-only），aria-live="polite" 使 SR 在 afterglow 阶段
-       * 自动播报"你的烦恼已随风而散"——释放结果对 SR 用户同样"被听见"。
+       * 视觉隐藏（sr-only），aria-live="polite"。
+       * 安慰语出现时播报"你的烦恼已随风而散"——释放结果对 SR 用户同样"被听见"。
        */}
       <div aria-live="polite" className="sr-only">
-        {phase === "afterglow" ? t.srReleased : ""}
+        {comfort ? t.srReleased : ""}
       </div>
 
       {/* ── 页脚：隐私标识 ── */}
