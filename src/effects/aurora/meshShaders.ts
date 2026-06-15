@@ -386,50 +386,81 @@ void main() {
     float ao = calcAO(hitPos, normal, uTime, mouse);
 
     /*
-     * 流光溢彩（Thin-Film Iridescence）：
+     * 颜料混合着色（Paint Mixing）：
      *
-     * 模拟薄膜干涉——肥皂泡/油膜上的彩虹色随视角流动。
-     * 核心原理：法线·视线的点积驱动 RGB 三通道正弦波，
-     * 120° 相位差产生彩虹色带，叠加位置和时间使色彩在表面上流动。
-     *
-     * 最终与极光基色混合——流光是极光色调的彩虹化延伸，不是纯白虹。
+     * 每个 metaball 是一团独立颜色的"颜料"。
+     * 在命中点重新计算各球的距离，用距离反比作为权重，
+     * 加权混合各球颜色——融合区域自然产生颜料混色效果。
+     * 就像多种彩色颜料流体搅拌在一起。
      */
 
-    /* 薄膜干涉参数：视角 + 表面位置 + 时间三重驱动 */
-    float ndv = max(dot(normal, -rd), 0.0);
-    float iridPhase = ndv * 4.0                        /* 视角驱动主虹彩带 */
-                    + hitPos.x * 0.6 + hitPos.y * 0.4  /* 位置偏移——各处色彩不同 */
-                    + uTime * 0.25;                    /* 时间流动——色彩缓缓游走 */
+    /*
+     * 颜料混合：每个 metaball 是一团鲜艳颜料。
+     *
+     * 关键技巧：
+     *   1) 极光色板是低饱和粉彩——用 boostSat 大幅提升饱和度，
+     *      让每团颜料像真正的丙烯颜料一样鲜艳
+     *   2) 用指数衰减权重（exp）而非 1/(1+d)——衰减更陡峭，
+     *      每团颜料在自己区域内颜色纯净，只在融合边界才混色
+     *   3) 融合处产生有机的颜料混色过渡（如蓝+黄=绿）
+     */
 
-    /* RGB 三通道各偏移 120°（2π/3），形成彩虹光谱 */
-    vec3 iridRGB = vec3(
-      sin(iridPhase) * 0.5 + 0.5,
-      sin(iridPhase + 2.094) * 0.5 + 0.5,
-      sin(iridPhase + 4.189) * 0.5 + 0.5
-    );
+    /* 饱和度增强：将粉彩推向鲜艳纯色 */
+    vec3 sat1 = mix(vec3(dot(uColor1, vec3(0.299,0.587,0.114))), uColor1, 2.2);
+    vec3 sat2 = mix(vec3(dot(uColor2, vec3(0.299,0.587,0.114))), uColor2, 2.2);
+    vec3 sat3 = mix(vec3(dot(uColor3, vec3(0.299,0.587,0.114))), uColor3, 2.2);
+    vec3 sat4 = mix(vec3(dot(uColor4, vec3(0.299,0.587,0.114))), uColor4, 2.2);
+    vec3 sat5 = mix(vec3(dot(uColor5, vec3(0.299,0.587,0.114))), uColor5, 2.2);
 
-    /* 极光基色：用表面位置在五色间平滑过渡，保持与极光背景的色调关联 */
-    float posMix = sin(hitPos.x * 0.8 + hitPos.z * 0.5 + uTime * 0.1) * 0.5 + 0.5;
-    float posMix2 = cos(hitPos.y * 0.6 + uTime * 0.08) * 0.5 + 0.5;
-    vec3 auroraBase = mix(
-      mix(uColor1, uColor3, posMix),
-      mix(uColor4, uColor5, posMix2),
-      ndv
-    );
+    /* 10 个球各自的鲜艳颜料色 */
+    vec3 bc0 = sat1;                    /* 鲜薄荷绿 */
+    vec3 bc1 = sat4;                    /* 鲜樱花粉 */
+    vec3 bc2 = sat3;                    /* 鲜薰衣草紫 */
+    vec3 bc3 = sat5;                    /* 鲜蜜桃橙 */
+    vec3 bc4 = sat2;                    /* 鲜天空蓝 */
+    vec3 bc5 = mix(sat1, sat4, 0.5);    /* 薄荷粉混色 */
+    vec3 bc6 = mix(sat3, sat2, 0.5);    /* 蓝紫混色 */
+    vec3 bc7 = mix(sat5, sat1, 0.5);    /* 橙绿混色 */
+    vec3 bc8 = mix(sat4, sat3, 0.5);    /* 粉紫混色 */
+    vec3 bc9 = mix(sat2, sat5, 0.5);    /* 蓝橙混色 */
 
-    /* 流光溢彩 = 60% 虹彩 + 40% 极光基色——既有彩虹流光又保留极光色调 */
-    vec3 fluidColor = mix(auroraBase, iridRGB, 0.6);
-    /* 轻微提亮，保持饱和度（不加白） */
-    fluidColor *= 1.1;
+    /* 在命中点计算各球距离 → 指数衰减权重 → 颜料加权混合 */
+    vec3 fluidColor = vec3(0.0);
+    float totalW = 0.0;
+    float ew;  /* 指数权重临时变量 */
 
-    /* ---- 合成光照（保持色彩鲜艳，不过度压暗） ---- */
+    /* 展开 10 次——指数衰减 exp(-d*18) 使颜色边界锐利 */
+    ew = exp(-max(length(hitPos - ballPosition(0.0,uTime,mouse)) - ballRadius(0.0,uTime), 0.0) * 18.0);
+    fluidColor += ew * bc0; totalW += ew;
+    ew = exp(-max(length(hitPos - ballPosition(1.0,uTime,mouse)) - ballRadius(1.0,uTime), 0.0) * 18.0);
+    fluidColor += ew * bc1; totalW += ew;
+    ew = exp(-max(length(hitPos - ballPosition(2.0,uTime,mouse)) - ballRadius(2.0,uTime), 0.0) * 18.0);
+    fluidColor += ew * bc2; totalW += ew;
+    ew = exp(-max(length(hitPos - ballPosition(3.0,uTime,mouse)) - ballRadius(3.0,uTime), 0.0) * 18.0);
+    fluidColor += ew * bc3; totalW += ew;
+    ew = exp(-max(length(hitPos - ballPosition(4.0,uTime,mouse)) - ballRadius(4.0,uTime), 0.0) * 18.0);
+    fluidColor += ew * bc4; totalW += ew;
+    ew = exp(-max(length(hitPos - ballPosition(5.0,uTime,mouse)) - ballRadius(5.0,uTime), 0.0) * 18.0);
+    fluidColor += ew * bc5; totalW += ew;
+    ew = exp(-max(length(hitPos - ballPosition(6.0,uTime,mouse)) - ballRadius(6.0,uTime), 0.0) * 18.0);
+    fluidColor += ew * bc6; totalW += ew;
+    ew = exp(-max(length(hitPos - ballPosition(7.0,uTime,mouse)) - ballRadius(7.0,uTime), 0.0) * 18.0);
+    fluidColor += ew * bc7; totalW += ew;
+    ew = exp(-max(length(hitPos - ballPosition(8.0,uTime,mouse)) - ballRadius(8.0,uTime), 0.0) * 18.0);
+    fluidColor += ew * bc8; totalW += ew;
+    ew = exp(-max(length(hitPos - ballPosition(9.0,uTime,mouse)) - ballRadius(9.0,uTime), 0.0) * 18.0);
+    fluidColor += ew * bc9; totalW += ew;
+
+    fluidColor /= totalW;
+
+    /* ---- 合成光照（保持颜料色彩鲜艳） ---- */
     vec3 litColor = fluidColor * (
-      0.45 * ao                           /* 较高环境光基底——保持流光色彩可见 */
-      + 0.45 * diffuse * shadow           /* 漫反射——略弱于环境光，避免暗面太黑 */
+      0.50 * ao                           /* 高环境光——颜料自身色彩为主 */
+      + 0.40 * diffuse * shadow           /* 漫反射增加立体感 */
     )
-    + specular * 0.5 * shadow             /* 镜面高光 */
-    + fresnel * iridRGB * 0.35            /* Fresnel 反射虹彩色（非灰色环境） */
-    + fresnel * vec3(1.0) * 0.1;          /* 边缘微弱白色辉光 */
+    + specular * 0.4 * shadow             /* 镜面高光 */
+    + fresnel * fluidColor * 0.3          /* Fresnel 反射流体自身颜色 */
+    + fresnel * vec3(1.0) * 0.08;         /* 边缘极微弱白光 */
 
     /*
      * 半透明合成：流体高度透明，极光背景透过可见。
