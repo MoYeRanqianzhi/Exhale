@@ -215,7 +215,7 @@ export function ExhaleApp() {
       >
         {/* 容器 = 输入框本体，textarea 填满整个容器 */}
         <motion.div
-          className={`relative z-10 h-[160px] w-full overflow-hidden rounded-[28px] p-4${
+          className={`relative z-10 h-[160px] w-full overflow-hidden rounded-[28px] px-8 py-4${
             phase !== "releasing" ? " animate-gentle-float" : ""
           }`}
           style={{
