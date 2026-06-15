@@ -311,7 +311,8 @@ export function createDissolveEngine(
 
       /* ── 2. 参数缩放（§3 字号 ∝ F/32 缩放） ── */
 
-      const dpr = window.devicePixelRatio || 1;
+      /* dpr 钳制 ≤2，与 rasterize.ts 保持一致（§6 约束） */
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       /** 字号的 CSS px 值（hooks 传入的是设备像素，此处除 dpr 恢复） */
       const fontCssPx = spec.fontSizeDevPx / dpr;
       /** 按字号缩放后的参数（CSS px 域） */
@@ -344,58 +345,106 @@ export function createDissolveEngine(
       }
 
       /*
-       * 计算合并位图的总尺寸。
-       * 所有 blocks 共享同一 scale（= dpr），originX 通常为 0（镜像全宽），
-       * 需要按 originY 和各块高度计算整体范围。
+       * 坐标管线修正——统一到画布设备像素坐标系。
+       *
+       * 核心思路：创建与 canvas 同尺寸的位图（RGBA），将每个光栅化块
+       * 放置到其在 canvas 中的正确位置。这样位图像素 (x,y) 与
+       * canvas 设备像素 (x,y) 完全一致，着色器的 NDC 映射：
+       *   ndc = (pixPos + 0.5) * uInvRes * 2 - 1
+       * 无需任何后处理即可正确工作。
+       *
+       * 旧代码的三处坐标不匹配：
+       *   1. bake 输出的像素位置是「合并位图局部坐标」，
+       *      着色器却期望「画布全局设备像素坐标」
+       *   2. lines.yTop 保持内容坐标 CSS px，而合并位图用累加偏移
+       *   3. 底图纹理尺寸 ≠ 画布尺寸，UV 映射错位
        */
+
+      /* 画布设备像素尺寸（renderer.resize() 已钉死） */
+      const canvasW = canvas.width;
+      const canvasH = canvas.height;
+
+      /* 光栅化块共享同一 scale（= 钳制后的 dpr） */
       const scale = blocks[0].scale;
-      /** 合并位图宽度（设备像素）——取所有块的最大宽度 */
-      let mergedW = 0;
-      /** 合并位图高度（设备像素）——累加所有块的像素高度 */
-      let mergedH = 0;
-      /** 每块在合并位图中的 y 偏移（设备像素） */
-      const blockYOffsets: number[] = [];
 
+      /* 创建画布尺寸的位图（大部分透明，仅文字区域有像素） */
+      /* 内存开销：1920×1080@2x ≈ 16MB RGBA8，消散动画几秒内释放，可接受 */
+      const mergedData = new Uint8ClampedArray(canvasW * canvasH * 4);
+
+      /*
+       * 将每个光栅化块放置到其在画布中的正确位置。
+       *
+       * 块的 originX/originY 是内容坐标 CSS px，需要转换为画布设备像素：
+       *   dstX = originX × scale + viewportOffsetX × dpr
+       *   dstY = (originY − scrollTop) × scale + viewportOffsetY × dpr
+       *
+       * 解释：
+       *   - originX × scale：内容坐标 → 设备像素
+       *   - − scrollTop：内容坐标 → 相对于可视区顶部
+       *   - + viewportOffsetY × dpr：可视区偏移 → 画布坐标
+       *     （viewportOffsetX/Y 已是 CSS px，×dpr 转设备像素）
+       */
       for (const b of blocks) {
-        mergedW = Math.max(mergedW, b.pixels.width);
-        blockYOffsets.push(mergedH);
-        mergedH += b.pixels.height;
-      }
-
-      /* 创建合并位图（RGBA） */
-      const mergedData = new Uint8ClampedArray(mergedW * mergedH * 4);
-      for (let i = 0; i < blocks.length; i++) {
-        const b = blocks[i];
-        const yOff = blockYOffsets[i];
-        const src = b.pixels.data;
         const srcW = b.pixels.width;
         const srcH = b.pixels.height;
-        /* 逐行复制（块宽可能 < mergedW，右侧留空） */
+        /* 块左上角在画布设备像素坐标中的位置 */
+        const dstX = Math.round(b.originX * scale + spec.viewportOffsetX * dpr);
+        const dstY = Math.round(
+          (b.originY - spec.scrollTop) * scale + spec.viewportOffsetY * dpr,
+        );
+
+        /* 逐行复制，自然裁剪到画布边界 */
         for (let row = 0; row < srcH; row++) {
+          const canvasY = dstY + row;
+          if (canvasY < 0 || canvasY >= canvasH) continue; /* 垂直裁剪 */
+
           const srcStart = row * srcW * 4;
-          const dstStart = ((yOff + row) * mergedW) * 4;
+          /* 水平裁剪：计算实际复制范围 */
+          const clipLeft = Math.max(0, -dstX);      /* 左侧被裁掉的像素数 */
+          const clipRight = Math.max(0, dstX + srcW - canvasW); /* 右侧溢出 */
+          const copyPixels = srcW - clipLeft - clipRight;
+          if (copyPixels <= 0) continue; /* 完全在画布外 */
+
+          const srcOffset = srcStart + clipLeft * 4;
+          /* 目标起始位置：canvasY 行 + 水平起点 max(0, dstX) */
+          const dstStart = (canvasY * canvasW + Math.max(0, dstX)) * 4;
           mergedData.set(
-            src.subarray(srcStart, srcStart + srcW * 4),
+            b.pixels.data.subarray(srcOffset, srcOffset + copyPixels * 4),
             dstStart,
           );
         }
       }
 
-      /* 行几何转换：内容坐标 CSS px → 设备像素（bake 在设备像素域工作） */
+      /*
+       * 行几何转换：内容坐标 CSS px → 画布设备像素坐标。
+       *
+       * 与块放置使用完全相同的坐标变换，保证 bake 的 d_macro
+       * 计算（依赖 lines 的 y 位置进行归一化）与像素位置在同一空间。
+       *
+       * 旧代码仅做 yTop × scale，缺少 scrollTop 偏移和 viewportOffset，
+       * 导致 bake 的 y_norm 与实际像素 y 错位。
+       */
       const linesDevPx = raster.lines.map((l) => ({
-        yTop: l.yTop * scale,
+        yTop: (l.yTop - spec.scrollTop) * scale + spec.viewportOffsetY * dpr,
         height: l.height * scale,
       }));
 
-      /* sweepStartY 转设备像素 */
-      const sweepStartYDev = (spec.sweepStartY ?? 0) * scale;
+      /*
+       * sweepStartY 转画布设备像素坐标（与行几何同一空间）。
+       * sweepStartY 是内容坐标 CSS px，需要相同的坐标变换。
+       */
+      const sweepStartYDev =
+        ((spec.sweepStartY ?? 0) - spec.scrollTop) * scale +
+        spec.viewportOffsetY * dpr;
 
-      /* 视口范围（设备像素）——镜像的可见区 + 位移上界缓冲 */
-      const viewportYMin = Math.max(0, Math.round(spec.scrollTop * scale - maxDispDev));
-      const viewportYMax = Math.min(
-        mergedH,
-        Math.round((spec.scrollTop + (canvas.clientHeight || 600)) * scale + maxDispDev),
-      );
+      /*
+       * 视口带 = 整个画布高度。
+       *
+       * 由于位图现在就是画布尺寸，像素只会出现在画布范围内，
+       * 不需要额外的分带裁剪——bake 的 viewportBand 设为全画布即可。
+       */
+      const viewportYMin = 0;
+      const viewportYMax = canvasH;
 
       /* ── 5. 降级触发器检查（裁决 V2-10） ── */
       const degraded = shouldDegrade();
@@ -405,10 +454,17 @@ export function createDissolveEngine(
       const noise = createNoise3D(20260613);
 
       /* ── 7. CPU 烘焙（§2 管线——同步执行，~20-50ms，点击交互掩蔽） ── */
+      /*
+       * 传入画布尺寸的位图——bake 输出的 aPos 直接是画布设备像素坐标，
+       * 着色器 NDC 映射 (pixPos + 0.5) * uInvRes * 2 - 1 无需后处理。
+       *
+       * taBitmap 也是画布尺寸（width × height = canvasW × canvasH），
+       * 与底图纹理 1:1 对应——UV 采样不错位。
+       */
       let bakeResult: BakeResult;
       try {
         bakeResult = bake({
-          pixels: { data: mergedData, width: mergedW, height: mergedH },
+          pixels: { data: mergedData, width: canvasW, height: canvasH },
           lines: linesDevPx,
           sweepStartY: sweepStartYDev,
           Tsweep,
@@ -428,10 +484,12 @@ export function createDissolveEngine(
 
       /* ── 8. 构建底图 ImageData（renderer.uploadBake 需要） ── */
       /*
-       * 底图 = 合并后的光栅化位图（RGBA8）。
+       * 底图 = 画布尺寸的光栅化位图（RGBA8）。
+       * 画布尺寸使得 UV 0→1 与画布设备像素 1:1 映射，
+       * 底图着色器 texture2D(uBaseTex, vUV) 正确采样。
        * renderer 用 UNPACK_PREMULTIPLY_ALPHA_WEBGL 上传时自动转预乘。
        */
-      const baseImageData = new ImageData(mergedData, mergedW, mergedH);
+      const baseImageData = new ImageData(mergedData, canvasW, canvasH);
 
       /* ── 9. 参数转设备像素域（renderer uniform 需要 ×dpr） ── */
       const devParams: V2Params = {

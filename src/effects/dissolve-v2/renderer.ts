@@ -452,12 +452,20 @@ export function createV2Renderer(
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, taTex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+      /*
+       * UNPACK_ALIGNMENT 设为 1——ALPHA 单通道纹理每行 width 字节，
+       * 不一定是 4 的倍数（默认 UNPACK_ALIGNMENT=4 会要求行对齐到 4 字节，
+       * 导致 ArrayBufferView not big enough 错误）。
+       */
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.texImage2D(
         gl.TEXTURE_2D, 0, gl.ALPHA,
         baseImage.width, baseImage.height, 0,
         gl.ALPHA, gl.UNSIGNED_BYTE,
         result.taBitmap,
       );
+      /* 恢复默认对齐（防止影响后续纹理操作） */
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
       /* t_a 纹理过滤：NEAREST（量化值不可插值——插值会产生虚假中间值） */
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
