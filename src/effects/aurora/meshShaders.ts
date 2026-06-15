@@ -173,8 +173,8 @@ float easeInOut(float t) {
 vec3 ballPosition(float id, float t, vec2 mouse) {
   /* 黄金比例相位偏移——每个球的运动轨迹完全独立 */
   float phase = id * 1.618;
-  /* 速度差异：不同球体的运动节奏不同 */
-  float speed = 0.25 + id * 0.08;
+  /* 速度差异：不同球体的运动节奏不同（整体慢速——治愈系氛围） */
+  float speed = 0.10 + id * 0.025;
 
   /* Lissajous 参数——各轴频率比为无理数，永不重复 */
   float tx = t * speed + phase;
@@ -190,14 +190,14 @@ vec3 ballPosition(float id, float t, vec2 mouse) {
   float ey = easeInOut(fract(ty * 0.12)) * 6.283185;
   float ez = easeInOut(fract(tz * 0.10)) * 6.283185;
 
-  /* Lissajous 曲线（各轴不同振幅，z 轴较浅保持大部分在可视区） */
-  float x = sin(ex) * 1.8;
-  float y = cos(ey) * 1.2;
-  float z = sin(ez) * 0.8;
+  /* Lissajous 曲线（分散到更大范围，配合更多更小的流体） */
+  float x = sin(ex) * 2.8;
+  float y = cos(ey) * 1.8;
+  float z = sin(ez) * 1.2;
 
   /* 鼠标吸引：流体微微偏向光标方向（交互感） */
-  x += mouse.x * 0.5;
-  y -= mouse.y * 0.4;
+  x += mouse.x * 0.3;
+  y -= mouse.y * 0.25;
 
   return vec3(x, y, z);
 }
@@ -207,31 +207,37 @@ vec3 ballPosition(float id, float t, vec2 mouse) {
  * 基础半径 + 正弦呼吸波动，各球相位不同。
  */
 float ballRadius(float id, float t) {
-  float base = 0.45 + id * 0.05;
-  float breathe = sin(t * 0.6 + id * 2.1) * 0.08;
+  /* 小体积流体（0.18-0.30），数量多但每个都小巧玲珑 */
+  float base = 0.18 + id * 0.013;
+  float breathe = sin(t * 0.4 + id * 2.1) * 0.04;
   return base + breathe;
 }
 
 
 /* ══════════════════════════════════════════════════════════════════════
- * §E  场景 SDF——5 个 metaball smooth-union
+ * §E  场景 SDF——10 个小型 metaball smooth-union
  * ══════════════════════════════════════════════════════════════════════ */
 
 /*
- * 场景距离场：5 个 metaball 用 smin 融合。
- * 返回到最近表面的距离。
+ * 场景距离场：10 个 metaball 用 smin 融合。
  *
- * 融合系数 k=0.7：产生明显的有机融合效果。
- * k 越大 → 融合越广 → 形体越像"一坨"；k 越小 → 球体越分明。
+ * 融合系数 k=0.4：小体积流体用较小的融合半径，
+ * 保持各球体的个体轮廓同时在相邻处产生有机过渡。
  */
 float sceneSDF(vec3 p, float t, vec2 mouse) {
   float d = 1e10;
-  /* 展开循环（GLSL ES 1.0 要求循环次数编译时已知） */
-  d = smin(d, sdSphere(p - ballPosition(0.0, t, mouse), ballRadius(0.0, t)), 0.7);
-  d = smin(d, sdSphere(p - ballPosition(1.0, t, mouse), ballRadius(1.0, t)), 0.7);
-  d = smin(d, sdSphere(p - ballPosition(2.0, t, mouse), ballRadius(2.0, t)), 0.7);
-  d = smin(d, sdSphere(p - ballPosition(3.0, t, mouse), ballRadius(3.0, t)), 0.7);
-  d = smin(d, sdSphere(p - ballPosition(4.0, t, mouse), ballRadius(4.0, t)), 0.7);
+  float k = 0.4; /* 融合系数——小球用小 k，保持个体感 */
+  /* 展开 10 次（GLSL ES 1.0 要求循环展开） */
+  d = smin(d, sdSphere(p - ballPosition(0.0, t, mouse), ballRadius(0.0, t)), k);
+  d = smin(d, sdSphere(p - ballPosition(1.0, t, mouse), ballRadius(1.0, t)), k);
+  d = smin(d, sdSphere(p - ballPosition(2.0, t, mouse), ballRadius(2.0, t)), k);
+  d = smin(d, sdSphere(p - ballPosition(3.0, t, mouse), ballRadius(3.0, t)), k);
+  d = smin(d, sdSphere(p - ballPosition(4.0, t, mouse), ballRadius(4.0, t)), k);
+  d = smin(d, sdSphere(p - ballPosition(5.0, t, mouse), ballRadius(5.0, t)), k);
+  d = smin(d, sdSphere(p - ballPosition(6.0, t, mouse), ballRadius(6.0, t)), k);
+  d = smin(d, sdSphere(p - ballPosition(7.0, t, mouse), ballRadius(7.0, t)), k);
+  d = smin(d, sdSphere(p - ballPosition(8.0, t, mouse), ballRadius(8.0, t)), k);
+  d = smin(d, sdSphere(p - ballPosition(9.0, t, mouse), ballRadius(9.0, t)), k);
   return d;
 }
 
@@ -380,20 +386,23 @@ void main() {
     float ao = calcAO(hitPos, normal, uTime, mouse);
 
     /*
-     * 流体颜色：从极光色板采样。
-     * 用表面位置的 XY 坐标驱动颜色混合——
-     * 流体在不同位置呈现不同的极光色调。
+     * 流光彩色：5 色极光在流体表面流动。
+     * 用 位置+法线+时间 三重驱动色彩混合——
+     * 流体表面随时间呈现流光溢彩的虹彩效果。
      */
-    float colorMix = sin(hitPos.x * 0.8 + uTime * 0.3) * 0.5 + 0.5;
-    float colorMix2 = cos(hitPos.y * 0.6 + uTime * 0.2) * 0.5 + 0.5;
-    vec3 fluidColor = mix(
-      mix(uColor1, uColor3, colorMix),
-      mix(uColor4, uColor2, colorMix2),
-      smoothstep(-0.5, 0.5, hitPos.z)
-    );
-
-    /* 提亮流体基色（使其在背景上更醒目） */
-    fluidColor = fluidColor * 0.7 + 0.3;
+    /* 流光参数：位置 + 时间驱动色彩流动 */
+    float irid = dot(normal, rd) * 2.0 + hitPos.x * 0.5 + hitPos.y * 0.3 + uTime * 0.15;
+    float c1 = sin(irid * 1.0) * 0.5 + 0.5;
+    float c2 = sin(irid * 1.3 + 2.09) * 0.5 + 0.5;       /* +2π/3 相位差 */
+    float c3 = sin(irid * 1.6 + 4.19) * 0.5 + 0.5;       /* +4π/3 相位差 */
+    /* 用三个相位差采样五色渐变——产生流光溢彩 */
+    vec3 fluidColor = uColor1 * c1 * 0.35
+                    + uColor2 * c2 * 0.25
+                    + uColor3 * (1.0 - c1) * 0.2
+                    + uColor4 * c3 * 0.25
+                    + uColor5 * (1.0 - c2) * 0.2;
+    /* 提亮并增加饱和度 */
+    fluidColor = fluidColor * 1.2 + 0.15;
 
     /* ---- 合成光照 ---- */
     vec3 litColor = fluidColor * (
@@ -405,11 +414,11 @@ void main() {
     + fresnel * vec3(1.0) * 0.15;         /* Fresnel 白色辉光 */
 
     /*
-     * 半透明合成：流体不完全遮挡背景。
-     * alpha = 基础不透明度 + Fresnel 增强边缘。
-     * 效果：中心偏透明（能看到极光），边缘偏实体（辉光感）。
+     * 半透明合成：流体高度透明，极光背景透过可见。
+     * alpha = 低基础不透明度 + Fresnel 增强边缘。
+     * 效果：中心几乎透明（极光清晰可见），边缘凝聚辉光。
      */
-    float alpha = 0.65 + fresnel * 0.3;
+    float alpha = 0.30 + fresnel * 0.35;
     bgColor = mix(bgColor, litColor, alpha);
   }
 
