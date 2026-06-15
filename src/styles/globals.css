@@ -22,126 +22,69 @@ body {
 }
 
 /* ══════════════════════════════════════════════════════════════
- * 极光漂移动画（§4 基础层：4-5 个光斑各用独立 @keyframes）
- *
- * 每个光斑仅用 transform（translate + scale）做 20-40s 错相位漂移。
- * transform 是合成器属性——不触发布局/绘制，GPU 硬件加速，零 JS。
- * 各动画的位移方向、幅度、周期刻意错开，避免同频共振产生机械感。
+ * 极光漂移动画已移除——CSS 光斑漂移由 WebGL 极光引擎替代。
+ * 旧 aurora-drift-1 至 aurora-drift-5 @keyframes 及其
+ * --animate-aurora-drift-* 令牌在此版本删除。
  * ══════════════════════════════════════════════════════════════ */
-
-/* 光斑 1（薄荷）：向右上漂移 + 轻微缩放，25s 周期 */
-@keyframes aurora-drift-1 {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  33%      { transform: translate(30px, -25px) scale(1.05); }
-  66%      { transform: translate(-15px, 10px) scale(0.98); }
-}
-
-/* 光斑 2（天空蓝）：向左下漂移，30s 周期（比 1 慢，产生视差） */
-@keyframes aurora-drift-2 {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  50%      { transform: translate(-35px, 20px) scale(1.03); }
-}
-
-/* 光斑 3（薰衣草）：对角漂移 + 较大缩放，35s 周期 */
-@keyframes aurora-drift-3 {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  40%      { transform: translate(20px, 30px) scale(1.06); }
-  70%      { transform: translate(-25px, -15px) scale(0.97); }
-}
-
-/* 光斑 4（樱花粉）：水平主导漂移，22s 周期（快节奏点缀） */
-@keyframes aurora-drift-4 {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  50%      { transform: translate(-40px, -10px) scale(1.04); }
-}
-
-/* 光斑 5（蜜桃橙）：中央轻柔呼吸，40s 最慢周期（锚定视觉重心） */
-@keyframes aurora-drift-5 {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  30%      { transform: translate(15px, -20px) scale(1.03); }
-  60%      { transform: translate(-10px, 25px) scale(1.07); }
-  80%      { transform: translate(20px, 5px) scale(0.99); }
-}
-
-/*
- * 将极光动画注册为 Tailwind v4 的 animate-* 工具类。
- * Tailwind v4 从 @theme 中的 --animate-* 变量自动生成 animate-aurora-drift-N 类名。
- * infinite：极光永不停歇（除非 reduced-motion）。
- * ease-in-out：比 linear 更自然的往返（§7.3 禁止 linear 用于位移）。
- */
-@theme {
-  --animate-aurora-drift-1: aurora-drift-1 25s ease-in-out infinite;
-  --animate-aurora-drift-2: aurora-drift-2 30s ease-in-out infinite;
-  --animate-aurora-drift-3: aurora-drift-3 35s ease-in-out infinite;
-  --animate-aurora-drift-4: aurora-drift-4 22s ease-in-out infinite;
-  --animate-aurora-drift-5: aurora-drift-5 40s ease-in-out infinite;
-}
 
 /* ══════════════════════════════════════════════════════════════
- * 毛玻璃卡片（§3 毛玻璃规范）
+ * 新拟态卡片（Neumorphism 升级，替代旧 glass-card / glass-card-strong）
  *
- * 两档玻璃：标准卡片 .glass-card / 强调浮层 .glass-card-strong。
+ * 双向投影（凸出感）+ 极光内发光 + 上缘折光。
  * 双写 -webkit-backdrop-filter 兼容 Safari <=17（§3 明确要求）。
- * 上缘折光：inset shadow 模拟赛璐璃光折射（§3 "玻璃上缘折光"行）。
+ * 过渡属性仅 box-shadow，避免触发布局。
  * ══════════════════════════════════════════════════════════════ */
 
-/* 标准毛玻璃卡片：blur(16px) saturate(160%)，用于一般卡片 */
-.glass-card {
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  backdrop-filter: blur(16px) saturate(160%);
-  background: rgba(255, 255, 255, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.65);
-  border-radius: var(--radius-card);      /* 24px 圆角令牌（§5-7） */
+/* 新拟态凸起卡片：双向阴影 + 极光内发光 + 上缘折光 */
+.neu-card {
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: var(--radius-card);        /* 24px 圆角令牌（§5-7） */
   box-shadow:
-    0 8px 32px rgba(43, 38, 64, 0.10),    /* 卡片投影 */
-    inset 0 1px 0 rgba(255, 255, 255, 0.8); /* 上缘折光（§3） */
+    8px 8px 20px var(--shadow-neu-dark),    /* 右下深色投影（凸起感） */
+    -8px -8px 20px var(--shadow-neu-light), /* 左上高光投影（光源感） */
+    inset 0 0 30px var(--glow-aurora-inner),/* 极光内发光（薄荷微光） */
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);/* 上缘折光（§3） */
+  transition: box-shadow 0.3s var(--ease-out-soft);
 }
 
-/* 强调毛玻璃：blur(20px) saturate(180%)，用于输入区/强调浮层 */
-.glass-card-strong {
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.65);
-  border-radius: var(--radius-card);
+/* 新拟态凹陷输入框：内嵌双向阴影模拟按压凹槽 */
+.neu-input {
   box-shadow:
-    0 8px 32px rgba(43, 38, 64, 0.10),
-    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    inset 4px 4px 8px var(--shadow-neu-inset-dark),  /* 内嵌深色（凹陷感） */
+    inset -4px -4px 8px var(--shadow-neu-inset-light);/* 内嵌高光（深度感） */
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: var(--radius-small);       /* 12px 圆角令牌（§5-7） */
+  background: rgba(255, 255, 255, 0.25);
+  transition: box-shadow 0.3s var(--ease-out-soft);
 }
 
-/* 暗色模式玻璃覆盖（§3 暗色模式行 + §1.2 "夜空极光"） */
+/* 暗色模式新拟态覆盖（§3 暗色模式行 + §1.2 "夜空极光"） */
 @media (prefers-color-scheme: dark) {
-  .glass-card {
+  .neu-card {
     background: rgba(36, 32, 71, 0.55);       /* 深夜蓝紫半透明 */
     border-color: rgba(255, 255, 255, 0.12);   /* 微弱白边 */
-    -webkit-backdrop-filter: blur(16px) saturate(130%); /* 暗底降饱和防脏 */
-    backdrop-filter: blur(16px) saturate(130%);
+    -webkit-backdrop-filter: blur(24px) saturate(130%); /* 暗底降饱和防脏 */
+    backdrop-filter: blur(24px) saturate(130%);
   }
-  .glass-card-strong {
-    background: rgba(36, 32, 71, 0.65);
-    border-color: rgba(255, 255, 255, 0.12);
-    -webkit-backdrop-filter: blur(20px) saturate(130%);
-    backdrop-filter: blur(20px) saturate(130%);
+  .neu-input {
+    background: rgba(255, 255, 255, 0.08);     /* 暗色凹陷底色 */
   }
 }
 
 /* backdrop-filter 不支持时的降级（§3 性能与层级红线） */
 @supports not (backdrop-filter: blur(1px)) {
-  .glass-card {
+  .neu-card {
     background: rgba(255, 255, 255, 0.92);  /* 近乎不透明的白底兜底 */
-  }
-  .glass-card-strong {
-    background: rgba(255, 255, 255, 0.95);
   }
 }
 
-/* 高对比度模式：提高玻璃不透明度保证可读性（§3 末段） */
+/* 高对比度模式：提高新拟态卡片不透明度保证可读性（§3 末段） */
 @media (prefers-contrast: more) {
-  .glass-card {
+  .neu-card {
     background: rgba(255, 255, 255, 0.88);
-  }
-  .glass-card-strong {
-    background: rgba(255, 255, 255, 0.92);
   }
 }
 
@@ -166,6 +109,35 @@ body {
 /* 注册为 Tailwind v4 工具类 animate-entrance-up */
 @theme {
   --animate-entrance-up: entrance-up 520ms var(--ease-out-soft) both;
+}
+
+/* ══════════════════════════════════════════════════════════════
+ * 新拟态辅助动画
+ *
+ * gentle-float：卡片微浮动，模拟悬浮在极光上的轻盈感。
+ * gradient-shift：背景渐变缓慢位移，用于按钮/装饰面。
+ * btn-glow-pulse：按钮内发光呼吸，hover 或聚焦时激活。
+ * ══════════════════════════════════════════════════════════════ */
+
+/* 微浮动：8s 周期上下 2px，模拟悬浮（合成器属性，零布局开销） */
+@keyframes gentle-float {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-2px); }
+}
+@theme {
+  --animate-gentle-float: gentle-float 8s ease-in-out infinite;
+}
+
+/* 渐变位移：背景 background-position 在 0%↔100% 间慢速游移 */
+@keyframes gradient-shift {
+  0%, 100% { background-position: 0% 50%; }
+  50%      { background-position: 100% 50%; }
+}
+
+/* 按钮内发光脉冲：accent-pulse 色在 0↔12px 间呼吸 */
+@keyframes btn-glow-pulse {
+  0%, 100% { box-shadow: inset 0 0 0px var(--glow-accent-pulse); }
+  50%      { box-shadow: inset 0 0 12px var(--glow-accent-pulse); }
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -252,8 +224,8 @@ body::after {
  * 会误杀降级动画本身（§7.5 明确禁止）。
  * ══════════════════════════════════════════════════════════════ */
 @media (prefers-reduced-motion: reduce) {
-  /* 极光光斑全部静止 */
-  .aurora-container * {
+  /* 新拟态卡片微浮动静止（WebGL 极光在 JS 层自行处理 reduced-motion） */
+  .neu-card {
     animation: none !important;
   }
 
