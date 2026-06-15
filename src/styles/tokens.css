@@ -41,13 +41,13 @@
   --radius-small: 12px;
 
   /* ── 新拟态阴影令牌（Neumorphism 深度系统） ── */
-  --shadow-neu-light: rgba(255, 255, 255, 0.7);
-  --shadow-neu-dark: rgba(43, 38, 64, 0.15);
-  --shadow-neu-inset-light: rgba(255, 255, 255, 0.5);
-  --shadow-neu-inset-dark: rgba(43, 38, 64, 0.12);
+  --shadow-neu-light: rgba(255, 255, 255, 0.85);
+  --shadow-neu-dark: rgba(43, 38, 64, 0.25);
+  --shadow-neu-inset-light: rgba(255, 255, 255, 0.6);
+  --shadow-neu-inset-dark: rgba(43, 38, 64, 0.18);
   /* ── 内发光令牌 ── */
-  --glow-aurora-inner: rgba(168, 230, 207, 0.15);
-  --glow-accent-pulse: rgba(255, 107, 154, 0.2);
+  --glow-aurora-inner: rgba(168, 230, 207, 0.25);
+  --glow-accent-pulse: rgba(255, 107, 154, 0.3);
 }
 
 /* 暗色模式（"夜空极光"重设计，非反色——风格约束 §1.2） */

@@ -324,7 +324,7 @@ export function MeshAuroraBackground({
        *   - z-0：确保在所有内容之下
        *   - pointer-events-none：不拦截任何用户交互
        */
-      className="aurora-container fixed inset-0 z-0 pointer-events-none"
+      className="aurora-container fixed inset-0 z-0 h-dvh w-screen pointer-events-none"
     />
   );
 }

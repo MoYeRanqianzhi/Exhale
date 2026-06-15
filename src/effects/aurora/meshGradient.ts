@@ -386,13 +386,9 @@ export function createMeshAurora(
     /* 避免零尺寸（canvas 隐藏或尚未布局时可能出现） */
     if (wDev === 0 || hDev === 0) return;
 
-    /* 设置 canvas backing store 尺寸 */
+    /* 设置 canvas backing store 尺寸（不修改 CSS 尺寸——由 fixed inset-0 控制） */
     canvas.width = wDev;
     canvas.height = hDev;
-
-    /* 反向钉死 CSS 宽高——确保 CSS px 与设备像素精确对应 */
-    canvas.style.width = `${wDev / dpr}px`;
-    canvas.style.height = `${hDev / dpr}px`;
 
     /* 更新 GL 视口 */
     gl!.viewport(0, 0, wDev, hDev);
