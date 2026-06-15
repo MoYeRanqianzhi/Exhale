@@ -133,6 +133,21 @@ float sdSphere(vec3 p, float r) {
 }
 
 /*
+ * 圆角矩形 SDF（3D 版）——中央容器的形体。
+ *
+ * b = 半尺寸（不含圆角），r = 圆角半径。
+ * Apple 风格的大圆角：r 占短边 30-40% 时产生"连续曲率"视觉。
+ *
+ * @param p  采样点（已平移到矩形中心为原点）
+ * @param b  半尺寸 vec3(halfWidth, halfHeight, halfDepth)
+ * @param r  圆角半径
+ */
+float sdRoundBox(vec3 p, vec3 b, float r) {
+  vec3 q = abs(p) - b + r;
+  return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r;
+}
+
+/*
  * 光滑最小值（Smooth Minimum）——metaball 融合的灵魂。
  *
  * 两个 SDF 场在 k 范围内平滑过渡（而非硬取 min），
@@ -224,20 +239,42 @@ float ballRadius(float id, float t) {
  * 融合系数 k=0.4：小体积流体用较小的融合半径，
  * 保持各球体的个体轮廓同时在相邻处产生有机过渡。
  */
+/*
+ * 中央容器的微振位置。
+ * 锚定在画面中心 (0,0,0)，仅做极微幅的呼吸式浮动（±0.015 单位）。
+ * 与流体球的大幅 Lissajous 运动形成"稳定锚+漂浮粒子"的对比。
+ */
+vec3 cardPosition(float t) {
+  return vec3(
+    sin(t * 0.15) * 0.015,             /* 水平微颤 */
+    cos(t * 0.12) * 0.02,              /* 垂直微浮 */
+    sin(t * 0.08) * 0.01               /* 前后微呼吸 */
+  );
+}
+
 float sceneSDF(vec3 p, float t, vec2 mouse) {
   float d = 1e10;
-  float k = 0.4; /* 融合系数——小球用小 k，保持个体感 */
-  /* 展开 10 次（GLSL ES 1.0 要求循环展开） */
-  d = smin(d, sdSphere(p - ballPosition(0.0, t, mouse), ballRadius(0.0, t)), k);
-  d = smin(d, sdSphere(p - ballPosition(1.0, t, mouse), ballRadius(1.0, t)), k);
-  d = smin(d, sdSphere(p - ballPosition(2.0, t, mouse), ballRadius(2.0, t)), k);
-  d = smin(d, sdSphere(p - ballPosition(3.0, t, mouse), ballRadius(3.0, t)), k);
-  d = smin(d, sdSphere(p - ballPosition(4.0, t, mouse), ballRadius(4.0, t)), k);
-  d = smin(d, sdSphere(p - ballPosition(5.0, t, mouse), ballRadius(5.0, t)), k);
-  d = smin(d, sdSphere(p - ballPosition(6.0, t, mouse), ballRadius(6.0, t)), k);
-  d = smin(d, sdSphere(p - ballPosition(7.0, t, mouse), ballRadius(7.0, t)), k);
-  d = smin(d, sdSphere(p - ballPosition(8.0, t, mouse), ballRadius(8.0, t)), k);
-  d = smin(d, sdSphere(p - ballPosition(9.0, t, mouse), ballRadius(9.0, t)), k);
+  float k = 0.4; /* 流体球融合系数 */
+
+  /* ── 中央圆角矩形容器 ──
+   * 半尺寸 (1.25, 0.85, 0.06)：宽扁的面板形体。
+   * 圆角 0.28：Apple 风格连续曲率大圆角（占短边 ~33%）。
+   * 用较大的 smin k=0.5 让流体触碰容器时产生柔和融合波纹。
+   */
+  vec3 cardPos = cardPosition(t);
+  d = sdRoundBox(p - cardPos, vec3(1.25, 0.85, 0.06), 0.28);
+
+  /* ── 10 个流体球——用稍大的 k=0.5 融入容器 ── */
+  d = smin(d, sdSphere(p - ballPosition(0.0, t, mouse), ballRadius(0.0, t)), 0.5);
+  d = smin(d, sdSphere(p - ballPosition(1.0, t, mouse), ballRadius(1.0, t)), 0.5);
+  d = smin(d, sdSphere(p - ballPosition(2.0, t, mouse), ballRadius(2.0, t)), 0.5);
+  d = smin(d, sdSphere(p - ballPosition(3.0, t, mouse), ballRadius(3.0, t)), 0.5);
+  d = smin(d, sdSphere(p - ballPosition(4.0, t, mouse), ballRadius(4.0, t)), 0.5);
+  d = smin(d, sdSphere(p - ballPosition(5.0, t, mouse), ballRadius(5.0, t)), 0.5);
+  d = smin(d, sdSphere(p - ballPosition(6.0, t, mouse), ballRadius(6.0, t)), 0.5);
+  d = smin(d, sdSphere(p - ballPosition(7.0, t, mouse), ballRadius(7.0, t)), 0.5);
+  d = smin(d, sdSphere(p - ballPosition(8.0, t, mouse), ballRadius(8.0, t)), 0.5);
+  d = smin(d, sdSphere(p - ballPosition(9.0, t, mouse), ballRadius(9.0, t)), 0.5);
   return d;
 }
 

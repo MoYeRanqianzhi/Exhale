@@ -234,13 +234,15 @@ export function ExhaleApp() {
         style={{ perspective: "800px", perspectiveOrigin: "center" }}
       >
         <motion.div
-          className={`neu-card relative z-10 flex w-full flex-col items-center gap-5 p-8${
+          className={`relative z-10 flex w-full flex-col items-center gap-5 rounded-[28px] p-8${
             phase !== "releasing" ? " animate-gentle-float" : ""
           }`}
           style={{
             /* 3D 倾斜变换（由 use3DTilt 弹簧值驱动） */
             transform: `rotateX(${tilt.rotateX}deg) rotateY(${tilt.rotateY}deg)`,
             transformStyle: "preserve-3d",
+            /* 全透明容器——视觉形体完全由 WebGL 着色器的圆角矩形 SDF 负责 */
+            background: "transparent",
           }}
           initial={{ opacity: 0, y: 20, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -268,7 +270,7 @@ export function ExhaleApp() {
             autoComplete="off"
             autoCorrect="off"
             {...({ writingsuggestions: "false" } as Record<string, string>)}
-            className="neu-input w-full resize-none p-4 text-(--color-ink) outline-none transition-shadow duration-(--dur-fast) focus:shadow-[inset_0_0_20px_var(--glow-accent-pulse)] dark:bg-white/5"
+            className="w-full resize-none rounded-[20px] bg-transparent p-4 text-(--color-ink) outline-none transition-shadow duration-(--dur-fast) placeholder:text-(--color-ink-2)/60"
             style={{
               /* 视差深度：textarea 浮出卡片表面 10px */
               transform: "translateZ(10px)",
