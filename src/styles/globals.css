@@ -20,3 +20,257 @@ body {
 @theme {
   --animate-fade-in: fade-in 0.4s var(--ease-out-soft) both;
 }
+
+/* ══════════════════════════════════════════════════════════════
+ * 极光漂移动画（§4 基础层：4-5 个光斑各用独立 @keyframes）
+ *
+ * 每个光斑仅用 transform（translate + scale）做 20-40s 错相位漂移。
+ * transform 是合成器属性——不触发布局/绘制，GPU 硬件加速，零 JS。
+ * 各动画的位移方向、幅度、周期刻意错开，避免同频共振产生机械感。
+ * ══════════════════════════════════════════════════════════════ */
+
+/* 光斑 1（薄荷）：向右上漂移 + 轻微缩放，25s 周期 */
+@keyframes aurora-drift-1 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33%      { transform: translate(30px, -25px) scale(1.05); }
+  66%      { transform: translate(-15px, 10px) scale(0.98); }
+}
+
+/* 光斑 2（天空蓝）：向左下漂移，30s 周期（比 1 慢，产生视差） */
+@keyframes aurora-drift-2 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50%      { transform: translate(-35px, 20px) scale(1.03); }
+}
+
+/* 光斑 3（薰衣草）：对角漂移 + 较大缩放，35s 周期 */
+@keyframes aurora-drift-3 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  40%      { transform: translate(20px, 30px) scale(1.06); }
+  70%      { transform: translate(-25px, -15px) scale(0.97); }
+}
+
+/* 光斑 4（樱花粉）：水平主导漂移，22s 周期（快节奏点缀） */
+@keyframes aurora-drift-4 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50%      { transform: translate(-40px, -10px) scale(1.04); }
+}
+
+/* 光斑 5（蜜桃橙）：中央轻柔呼吸，40s 最慢周期（锚定视觉重心） */
+@keyframes aurora-drift-5 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  30%      { transform: translate(15px, -20px) scale(1.03); }
+  60%      { transform: translate(-10px, 25px) scale(1.07); }
+  80%      { transform: translate(20px, 5px) scale(0.99); }
+}
+
+/*
+ * 将极光动画注册为 Tailwind v4 的 animate-* 工具类。
+ * Tailwind v4 从 @theme 中的 --animate-* 变量自动生成 animate-aurora-drift-N 类名。
+ * infinite：极光永不停歇（除非 reduced-motion）。
+ * ease-in-out：比 linear 更自然的往返（§7.3 禁止 linear 用于位移）。
+ */
+@theme {
+  --animate-aurora-drift-1: aurora-drift-1 25s ease-in-out infinite;
+  --animate-aurora-drift-2: aurora-drift-2 30s ease-in-out infinite;
+  --animate-aurora-drift-3: aurora-drift-3 35s ease-in-out infinite;
+  --animate-aurora-drift-4: aurora-drift-4 22s ease-in-out infinite;
+  --animate-aurora-drift-5: aurora-drift-5 40s ease-in-out infinite;
+}
+
+/* ══════════════════════════════════════════════════════════════
+ * 毛玻璃卡片（§3 毛玻璃规范）
+ *
+ * 两档玻璃：标准卡片 .glass-card / 强调浮层 .glass-card-strong。
+ * 双写 -webkit-backdrop-filter 兼容 Safari <=17（§3 明确要求）。
+ * 上缘折光：inset shadow 模拟赛璐璃光折射（§3 "玻璃上缘折光"行）。
+ * ══════════════════════════════════════════════════════════════ */
+
+/* 标准毛玻璃卡片：blur(16px) saturate(160%)，用于一般卡片 */
+.glass-card {
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  border-radius: var(--radius-card);      /* 24px 圆角令牌（§5-7） */
+  box-shadow:
+    0 8px 32px rgba(43, 38, 64, 0.10),    /* 卡片投影 */
+    inset 0 1px 0 rgba(255, 255, 255, 0.8); /* 上缘折光（§3） */
+}
+
+/* 强调毛玻璃：blur(20px) saturate(180%)，用于输入区/强调浮层 */
+.glass-card-strong {
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  border-radius: var(--radius-card);
+  box-shadow:
+    0 8px 32px rgba(43, 38, 64, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+/* 暗色模式玻璃覆盖（§3 暗色模式行 + §1.2 "夜空极光"） */
+@media (prefers-color-scheme: dark) {
+  .glass-card {
+    background: rgba(36, 32, 71, 0.55);       /* 深夜蓝紫半透明 */
+    border-color: rgba(255, 255, 255, 0.12);   /* 微弱白边 */
+    -webkit-backdrop-filter: blur(16px) saturate(130%); /* 暗底降饱和防脏 */
+    backdrop-filter: blur(16px) saturate(130%);
+  }
+  .glass-card-strong {
+    background: rgba(36, 32, 71, 0.65);
+    border-color: rgba(255, 255, 255, 0.12);
+    -webkit-backdrop-filter: blur(20px) saturate(130%);
+    backdrop-filter: blur(20px) saturate(130%);
+  }
+}
+
+/* backdrop-filter 不支持时的降级（§3 性能与层级红线） */
+@supports not (backdrop-filter: blur(1px)) {
+  .glass-card {
+    background: rgba(255, 255, 255, 0.92);  /* 近乎不透明的白底兜底 */
+  }
+  .glass-card-strong {
+    background: rgba(255, 255, 255, 0.95);
+  }
+}
+
+/* 高对比度模式：提高玻璃不透明度保证可读性（§3 末段） */
+@media (prefers-contrast: more) {
+  .glass-card {
+    background: rgba(255, 255, 255, 0.88);
+  }
+  .glass-card-strong {
+    background: rgba(255, 255, 255, 0.92);
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+ * 入场动画（§7.4 编排）
+ *
+ * 统一入场方向：y: 12px -> 0 + opacity 0 -> 1 + scale 0.97 -> 1。
+ * 时长 520ms（--dur-entrance），缓动 --ease-out-soft。
+ * stagger 间距 50-70ms 由组件侧 animation-delay 控制。
+ * ══════════════════════════════════════════════════════════════ */
+@keyframes entrance-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 注册为 Tailwind v4 工具类 animate-entrance-up */
+@theme {
+  --animate-entrance-up: entrance-up 520ms var(--ease-out-soft) both;
+}
+
+/* ══════════════════════════════════════════════════════════════
+ * 光标呼吸动画（§8 交互 #2）
+ *
+ * 输入框的光标做 ~2s 周期的柔光呼吸——"这里在等你，不着急"。
+ * 使用 caret-color 在 accent 色和透明之间呼吸。
+ * 仅在 textarea 聚焦时激活。
+ * ══════════════════════════════════════════════════════════════ */
+
+/* 基础光标色：使用主操作色让光标视觉统一 */
+textarea#exhale-input {
+  caret-color: var(--color-accent);
+}
+
+/* 呼吸关键帧：accent -> 透明 -> accent，2s 一个周期 */
+@keyframes caret-breathe {
+  0%, 100% { caret-color: var(--color-accent); }
+  50%      { caret-color: transparent; }
+}
+
+/* 聚焦时启动呼吸动画 */
+textarea#exhale-input:focus {
+  animation: caret-breathe 2s ease-in-out infinite;
+}
+
+/* ══════════════════════════════════════════════════════════════
+ * 按钮表面光泽扫过效果（§8 交互 #4）
+ *
+ * hover 时一道光泽从左到右扫过按钮表面——模拟极光在赛璐璐表面的反射。
+ * 使用 background-position 动画驱动线性渐变位移。
+ * ══════════════════════════════════════════════════════════════ */
+@keyframes btn-sheen {
+  0%   { background-position: -200% center; }
+  100% { background-position: 200% center; }
+}
+
+/* ══════════════════════════════════════════════════════════════
+ * 纸纹质感覆盖层（§5.5 印刷质感）
+ *
+ * 全局叠加极低透明度的噪声纹理消除"数码塑料感"。
+ * opacity 0.03（§5 规定 0.03-0.05），用 SVG feTurbulence 噪声。
+ * pointer-events: none + z-index 最高——纯视觉，不影响任何交互。
+ * ══════════════════════════════════════════════════════════════ */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0.03;
+  /*
+   * 内联 SVG feTurbulence 噪声——无外部请求，隐私安全。
+   * baseFrequency 0.65 产生细密颗粒感，numOctaves 4 增加层次。
+   * 编码为 data URI 避免网络请求（隐私红线：不允许输入相关的网络活动）。
+   */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+}
+
+/* ══════════════════════════════════════════════════════════════
+ * 极光容器聚焦模式过渡（§8 交互 #1）
+ *
+ * 输入聚焦时极光"减速降饱和"：opacity 和 filter 的过渡由
+ * AuroraBackground 组件的 dimmed prop 触发，CSS transition 驱动。
+ * 时长 0.6s + --ease-in-soft 退场曲线（§7.3 要求退场快于入场）。
+ * ══════════════════════════════════════════════════════════════ */
+.aurora-container {
+  transition:
+    opacity 0.6s var(--ease-in-soft),
+    filter 0.6s var(--ease-in-soft);
+}
+
+/* ══════════════════════════════════════════════════════════════
+ * Reduced-motion 降级（§7.5 统一口径）
+ *
+ * prefers-reduced-motion: reduce 时：
+ *   - 极光静止（animation: none）
+ *   - 入场动画退化为纯 opacity 淡入（无位移无缩放）
+ *   - 光标呼吸动画关闭
+ *   - 纸纹覆盖层隐藏（减少视觉复杂度）
+ *
+ * 不采用全局 * { animation-duration: 0.01ms } 暴力兜底——
+ * 会误杀降级动画本身（§7.5 明确禁止）。
+ * ══════════════════════════════════════════════════════════════ */
+@media (prefers-reduced-motion: reduce) {
+  /* 极光光斑全部静止 */
+  .aurora-container * {
+    animation: none !important;
+  }
+
+  /* 入场动画退化为 1.2s 纯透明度淡入（§7.5：无位移无粒子） */
+  .animate-entrance-up {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+
+  /* 光标呼吸动画关闭——使用静态 accent 色光标 */
+  textarea#exhale-input:focus {
+    animation: none;
+    caret-color: var(--color-accent);
+  }
+
+  /* 纸纹覆盖层隐藏——减少视觉噪声 */
+  body::after {
+    display: none;
+  }
+}
