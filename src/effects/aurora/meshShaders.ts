@@ -395,79 +395,32 @@ void main() {
      */
 
     /*
-     * 颜料混合：每个 metaball 是一团鲜艳颜料。
+     * 透明泡泡材质——无自身颜色，纯靠光影定义形体。
      *
-     * 关键技巧：
-     *   1) 极光色板是低饱和粉彩——用 boostSat 大幅提升饱和度，
-     *      让每团颜料像真正的丙烯颜料一样鲜艳
-     *   2) 用指数衰减权重（exp）而非 1/(1+d)——衰减更陡峭，
-     *      每团颜料在自己区域内颜色纯净，只在融合边界才混色
-     *   3) 融合处产生有机的颜料混色过渡（如蓝+黄=绿）
+     * 核心：Fresnel 边缘高光 + 镜面反射 + 折射扭曲背景。
+     * 中心几乎完全透明（能看穿到极光背景），
+     * 边缘因 Fresnel 效应凝聚出白色轮廓光。
+     * 像肥皂泡/玻璃球一样只靠光影存在。
      */
 
-    /* 饱和度增强：将粉彩推向鲜艳纯色 */
-    vec3 sat1 = mix(vec3(dot(uColor1, vec3(0.299,0.587,0.114))), uColor1, 2.2);
-    vec3 sat2 = mix(vec3(dot(uColor2, vec3(0.299,0.587,0.114))), uColor2, 2.2);
-    vec3 sat3 = mix(vec3(dot(uColor3, vec3(0.299,0.587,0.114))), uColor3, 2.2);
-    vec3 sat4 = mix(vec3(dot(uColor4, vec3(0.299,0.587,0.114))), uColor4, 2.2);
-    vec3 sat5 = mix(vec3(dot(uColor5, vec3(0.299,0.587,0.114))), uColor5, 2.2);
+    /* ---- 折射：扭曲背景 UV 模拟透镜效果 ---- */
+    /* 法线偏移背景采样坐标——泡泡内的背景看起来被扭曲 */
+    vec2 refractUV = uv + normal.xy * 0.04;
+    vec3 refractedBg = auroraGradient(refractUV, uTime);
 
-    /* 10 个球各自的鲜艳颜料色 */
-    vec3 bc0 = sat1;                    /* 鲜薄荷绿 */
-    vec3 bc1 = sat4;                    /* 鲜樱花粉 */
-    vec3 bc2 = sat3;                    /* 鲜薰衣草紫 */
-    vec3 bc3 = sat5;                    /* 鲜蜜桃橙 */
-    vec3 bc4 = sat2;                    /* 鲜天空蓝 */
-    vec3 bc5 = mix(sat1, sat4, 0.5);    /* 薄荷粉混色 */
-    vec3 bc6 = mix(sat3, sat2, 0.5);    /* 蓝紫混色 */
-    vec3 bc7 = mix(sat5, sat1, 0.5);    /* 橙绿混色 */
-    vec3 bc8 = mix(sat4, sat3, 0.5);    /* 粉紫混色 */
-    vec3 bc9 = mix(sat2, sat5, 0.5);    /* 蓝橙混色 */
-
-    /* 在命中点计算各球距离 → 指数衰减权重 → 颜料加权混合 */
-    vec3 fluidColor = vec3(0.0);
-    float totalW = 0.0;
-    float ew;  /* 指数权重临时变量 */
-
-    /* 展开 10 次——指数衰减 exp(-d*18) 使颜色边界锐利 */
-    ew = exp(-max(length(hitPos - ballPosition(0.0,uTime,mouse)) - ballRadius(0.0,uTime), 0.0) * 18.0);
-    fluidColor += ew * bc0; totalW += ew;
-    ew = exp(-max(length(hitPos - ballPosition(1.0,uTime,mouse)) - ballRadius(1.0,uTime), 0.0) * 18.0);
-    fluidColor += ew * bc1; totalW += ew;
-    ew = exp(-max(length(hitPos - ballPosition(2.0,uTime,mouse)) - ballRadius(2.0,uTime), 0.0) * 18.0);
-    fluidColor += ew * bc2; totalW += ew;
-    ew = exp(-max(length(hitPos - ballPosition(3.0,uTime,mouse)) - ballRadius(3.0,uTime), 0.0) * 18.0);
-    fluidColor += ew * bc3; totalW += ew;
-    ew = exp(-max(length(hitPos - ballPosition(4.0,uTime,mouse)) - ballRadius(4.0,uTime), 0.0) * 18.0);
-    fluidColor += ew * bc4; totalW += ew;
-    ew = exp(-max(length(hitPos - ballPosition(5.0,uTime,mouse)) - ballRadius(5.0,uTime), 0.0) * 18.0);
-    fluidColor += ew * bc5; totalW += ew;
-    ew = exp(-max(length(hitPos - ballPosition(6.0,uTime,mouse)) - ballRadius(6.0,uTime), 0.0) * 18.0);
-    fluidColor += ew * bc6; totalW += ew;
-    ew = exp(-max(length(hitPos - ballPosition(7.0,uTime,mouse)) - ballRadius(7.0,uTime), 0.0) * 18.0);
-    fluidColor += ew * bc7; totalW += ew;
-    ew = exp(-max(length(hitPos - ballPosition(8.0,uTime,mouse)) - ballRadius(8.0,uTime), 0.0) * 18.0);
-    fluidColor += ew * bc8; totalW += ew;
-    ew = exp(-max(length(hitPos - ballPosition(9.0,uTime,mouse)) - ballRadius(9.0,uTime), 0.0) * 18.0);
-    fluidColor += ew * bc9; totalW += ew;
-
-    fluidColor /= totalW;
-
-    /* ---- 合成光照（保持颜料色彩鲜艳） ---- */
-    vec3 litColor = fluidColor * (
-      0.50 * ao                           /* 高环境光——颜料自身色彩为主 */
-      + 0.40 * diffuse * shadow           /* 漫反射增加立体感 */
-    )
-    + specular * 0.4 * shadow             /* 镜面高光 */
-    + fresnel * fluidColor * 0.3          /* Fresnel 反射流体自身颜色 */
-    + fresnel * vec3(1.0) * 0.08;         /* 边缘极微弱白光 */
+    /* ---- 合成光影 ---- */
+    vec3 litColor =
+      refractedBg * ao * 0.95                       /* 折射背景（几乎全透） */
+      + specular * vec3(1.0) * 0.7 * shadow         /* 锐利白色镜面高光 */
+      + fresnel * vec3(1.0) * 0.55                  /* Fresnel 边缘白色辉光 */
+      + fresnel * bgColor * 0.15                    /* 边缘微带极光环境色 */
+      + pow(fresnel, 3.0) * vec3(1.0) * 0.25;       /* 高次 Fresnel 锐利边缘线 */
 
     /*
-     * 半透明合成：流体高度透明，极光背景透过可见。
-     * alpha = 低基础不透明度 + Fresnel 增强边缘。
-     * 效果：中心几乎透明（极光清晰可见），边缘凝聚辉光。
+     * 透明度：中心近乎全透，边缘由 Fresnel 凝聚出轮廓。
+     * 基础 alpha 极低（0.06），几乎只有边缘和高光可见。
      */
-    float alpha = 0.30 + fresnel * 0.35;
+    float alpha = 0.06 + fresnel * 0.5 + specular * 0.3;
     bgColor = mix(bgColor, litColor, alpha);
   }
 
