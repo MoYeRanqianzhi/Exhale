@@ -148,6 +148,15 @@ float sdRoundBox(vec3 p, vec3 b, float r) {
 }
 
 /*
+ * 胶囊 SDF——按钮的液态形体。
+ * 沿 X 轴延伸 h 长度，两端半径 r 的半球封口。
+ */
+float sdCapsule(vec3 p, float h, float r) {
+  p.x = p.x - clamp(p.x, -h, h);
+  return length(p) - r;
+}
+
+/*
  * 光滑最小值（Smooth Minimum）——metaball 融合的灵魂。
  *
  * 两个 SDF 场在 k 范围内平滑过渡（而非硬取 min），
@@ -262,7 +271,12 @@ float sceneSDF(vec3 p, float t, vec2 mouse) {
    * 用较大的 smin k=0.5 让流体触碰容器时产生柔和融合波纹。
    */
   vec3 cardPos = cardPosition(t);
-  d = sdRoundBox(p - cardPos, vec3(1.75, 0.55, 0.05), 0.25);
+  d = sdRoundBox(p - cardPos, vec3(2.2, 0.42, 0.05), 0.22);
+
+  /* ── 按钮胶囊——容器下方，紧凑饱满 ── */
+  vec3 btnPos = cardPos + vec3(0.0, -0.72, 0.0);
+  btnPos.y += sin(t * 0.2) * 0.01;
+  d = smin(d, sdCapsule(p - btnPos, 0.22, 0.13), 0.25);
 
   /* ── 10 个流体球——用稍大的 k=0.5 融入容器 ── */
   d = smin(d, sdSphere(p - ballPosition(0.0, t, mouse), ballRadius(0.0, t)), 0.5);
@@ -441,23 +455,54 @@ void main() {
      */
 
     /* ---- 折射：扭曲背景 UV 模拟透镜效果 ---- */
-    /* 法线偏移背景采样坐标——泡泡内的背景看起来被扭曲 */
     vec2 refractUV = uv + normal.xy * 0.04;
     vec3 refractedBg = auroraGradient(refractUV, uTime);
 
-    /* ---- 合成光影 ---- */
-    vec3 litColor =
-      refractedBg * ao * 0.95                       /* 折射背景（几乎全透） */
-      + specular * vec3(1.0) * 0.7 * shadow         /* 锐利白色镜面高光 */
-      + fresnel * vec3(1.0) * 0.55                  /* Fresnel 边缘白色辉光 */
-      + fresnel * bgColor * 0.15                    /* 边缘微带极光环境色 */
-      + pow(fresnel, 3.0) * vec3(1.0) * 0.25;       /* 高次 Fresnel 锐利边缘线 */
-
     /*
-     * 透明度：中心近乎全透，边缘由 Fresnel 凝聚出轮廓。
-     * 基础 alpha 极低（0.06），几乎只有边缘和高光可见。
+     * 判断命中点是否在按钮胶囊区域——
+     * 按钮区域使用粉色半透明液态材质（而非纯透明泡泡）。
+     * 通过检测命中点到按钮胶囊的距离判定。
      */
-    float alpha = 0.06 + fresnel * 0.5 + specular * 0.3;
+    vec3 btnCenter = cardPosition(uTime) + vec3(0.0, -0.72, 0.0);
+    btnCenter.y += sin(uTime * 0.2) * 0.01;
+    float btnDist = sdCapsule(hitPos - btnCenter, 0.22, 0.13);
+    /* btnDist < 0.15 说明在按钮区域内或极近——使用粉色材质 */
+    float btnMix = smoothstep(0.15, 0.0, btnDist);
+
+    /* 按钮粉色——直接用高饱和硬编码粉，不依赖淡粉彩令牌 */
+    vec3 btnTint = vec3(1.0, 0.42, 0.60);
+
+    /* ---- 合成光影（区分按钮 vs 泡泡） ---- */
+    vec3 litColor;
+    float alpha;
+
+    if (btnMix > 0.01) {
+      /* ── 按钮区域：粉色半透明液态 ── */
+      vec3 btnLit = btnTint * (0.5 + 0.4 * diffuse * shadow) * ao
+                  + specular * vec3(1.0) * 0.5 * shadow
+                  + fresnel * btnTint * 0.4
+                  + fresnel * vec3(1.0) * 0.15;
+      /* 纯泡泡部分 */
+      vec3 bubbleLit = refractedBg * ao * 0.95
+                     + specular * vec3(1.0) * 0.7 * shadow
+                     + fresnel * vec3(1.0) * 0.55
+                     + fresnel * bgColor * 0.15
+                     + pow(fresnel, 3.0) * vec3(1.0) * 0.25;
+      /* 按钮/泡泡混合 */
+      litColor = mix(bubbleLit, btnLit, btnMix);
+      float btnAlpha = 0.70 + fresnel * 0.25;
+      float bubbleAlpha = 0.06 + fresnel * 0.5 + specular * 0.3;
+      alpha = mix(bubbleAlpha, btnAlpha, btnMix);
+    } else {
+      /* ── 非按钮区域：纯透明泡泡 ── */
+      litColor = refractedBg * ao * 0.95
+               + specular * vec3(1.0) * 0.7 * shadow
+               + fresnel * vec3(1.0) * 0.55
+               + fresnel * bgColor * 0.15
+               + pow(fresnel, 3.0) * vec3(1.0) * 0.25;
+      alpha = 0.06 + fresnel * 0.5 + specular * 0.3;
+    }
+
     bgColor = mix(bgColor, litColor, alpha);
   }
 

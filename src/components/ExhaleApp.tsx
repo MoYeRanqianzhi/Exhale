@@ -210,11 +210,12 @@ export function ExhaleApp() {
        * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
       <div
         ref={cardContainerRef}
+        className="w-full"
         style={{ perspective: "800px", perspectiveOrigin: "center" }}
       >
         {/* 容器 = 输入框本体，textarea 填满整个容器 */}
         <motion.div
-          className={`relative z-10 w-full overflow-hidden rounded-[28px]${
+          className={`relative z-10 h-[160px] w-full overflow-hidden rounded-[28px] p-4${
             phase !== "releasing" ? " animate-gentle-float" : ""
           }`}
           style={{
@@ -230,7 +231,6 @@ export function ExhaleApp() {
           <textarea
             id="exhale-input"
             ref={taRef}
-            rows={3}
             maxLength={2000}
             placeholder="让往事随风"
             onFocus={handleFocus}
@@ -239,31 +239,19 @@ export function ExhaleApp() {
             autoComplete="off"
             autoCorrect="off"
             {...({ writingsuggestions: "false" } as Record<string, string>)}
-            className="w-full resize-none bg-transparent px-6 py-5 text-(--color-ink) outline-none placeholder:text-(--color-ink-2)/50"
+            className="h-full w-full resize-none rounded-[20px] bg-transparent px-4 py-3 text-lg text-(--color-ink) outline-none placeholder:text-(--color-ink-2)"
           />
         </motion.div>
       </div>
 
-      {/* ── 释放按钮——容器外部，下方留出间距 ── */}
+      {/* ── 释放按钮——透明液态风格，文字悬浮 ── */}
       <motion.button
         type="button"
         onClick={onRelease}
         disabled={phase === "releasing"}
-        className="relative z-10 mt-2 overflow-hidden rounded-(--radius-pill) border-2 border-(--color-ink) bg-(--color-accent) px-8 py-3 font-bold text-(--color-ink) disabled:cursor-not-allowed disabled:opacity-60"
-        style={{
-          boxShadow:
-            "4px 4px 10px var(--shadow-neu-dark), -4px -4px 10px var(--shadow-neu-light)",
-        }}
-        whileHover={{
-          scale: 1.04,
-          boxShadow:
-            "6px 6px 16px var(--shadow-neu-dark), -6px -6px 16px var(--shadow-neu-light), inset 0 0 20px var(--glow-accent-pulse)",
-        }}
-        whileTap={{
-          scale: 0.94,
-          boxShadow:
-            "inset 4px 4px 8px var(--shadow-neu-inset-dark), inset -4px -4px 8px var(--shadow-neu-inset-light)",
-        }}
+        className="relative z-10 cursor-pointer rounded-(--radius-pill) bg-transparent px-8 py-4 text-center text-lg font-bold text-(--color-ink) disabled:cursor-not-allowed disabled:opacity-60"
+        whileHover={{ scale: 1.06 }}
+        whileTap={{ scale: 0.92 }}
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={SPRING_BOUNCY}
