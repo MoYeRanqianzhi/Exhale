@@ -386,32 +386,50 @@ void main() {
     float ao = calcAO(hitPos, normal, uTime, mouse);
 
     /*
-     * 流光彩色：5 色极光在流体表面流动。
-     * 用 位置+法线+时间 三重驱动色彩混合——
-     * 流体表面随时间呈现流光溢彩的虹彩效果。
+     * 流光溢彩（Thin-Film Iridescence）：
+     *
+     * 模拟薄膜干涉——肥皂泡/油膜上的彩虹色随视角流动。
+     * 核心原理：法线·视线的点积驱动 RGB 三通道正弦波，
+     * 120° 相位差产生彩虹色带，叠加位置和时间使色彩在表面上流动。
+     *
+     * 最终与极光基色混合——流光是极光色调的彩虹化延伸，不是纯白虹。
      */
-    /* 流光参数：位置 + 时间驱动色彩流动 */
-    float irid = dot(normal, rd) * 2.0 + hitPos.x * 0.5 + hitPos.y * 0.3 + uTime * 0.15;
-    float c1 = sin(irid * 1.0) * 0.5 + 0.5;
-    float c2 = sin(irid * 1.3 + 2.09) * 0.5 + 0.5;       /* +2π/3 相位差 */
-    float c3 = sin(irid * 1.6 + 4.19) * 0.5 + 0.5;       /* +4π/3 相位差 */
-    /* 用三个相位差采样五色渐变——产生流光溢彩 */
-    vec3 fluidColor = uColor1 * c1 * 0.35
-                    + uColor2 * c2 * 0.25
-                    + uColor3 * (1.0 - c1) * 0.2
-                    + uColor4 * c3 * 0.25
-                    + uColor5 * (1.0 - c2) * 0.2;
-    /* 提亮并增加饱和度 */
-    fluidColor = fluidColor * 1.2 + 0.15;
 
-    /* ---- 合成光照 ---- */
+    /* 薄膜干涉参数：视角 + 表面位置 + 时间三重驱动 */
+    float ndv = max(dot(normal, -rd), 0.0);
+    float iridPhase = ndv * 4.0                        /* 视角驱动主虹彩带 */
+                    + hitPos.x * 0.6 + hitPos.y * 0.4  /* 位置偏移——各处色彩不同 */
+                    + uTime * 0.25;                    /* 时间流动——色彩缓缓游走 */
+
+    /* RGB 三通道各偏移 120°（2π/3），形成彩虹光谱 */
+    vec3 iridRGB = vec3(
+      sin(iridPhase) * 0.5 + 0.5,
+      sin(iridPhase + 2.094) * 0.5 + 0.5,
+      sin(iridPhase + 4.189) * 0.5 + 0.5
+    );
+
+    /* 极光基色：用表面位置在五色间平滑过渡，保持与极光背景的色调关联 */
+    float posMix = sin(hitPos.x * 0.8 + hitPos.z * 0.5 + uTime * 0.1) * 0.5 + 0.5;
+    float posMix2 = cos(hitPos.y * 0.6 + uTime * 0.08) * 0.5 + 0.5;
+    vec3 auroraBase = mix(
+      mix(uColor1, uColor3, posMix),
+      mix(uColor4, uColor5, posMix2),
+      ndv
+    );
+
+    /* 流光溢彩 = 60% 虹彩 + 40% 极光基色——既有彩虹流光又保留极光色调 */
+    vec3 fluidColor = mix(auroraBase, iridRGB, 0.6);
+    /* 轻微提亮，保持饱和度（不加白） */
+    fluidColor *= 1.1;
+
+    /* ---- 合成光照（保持色彩鲜艳，不过度压暗） ---- */
     vec3 litColor = fluidColor * (
-      0.25 * ao                           /* 环境光（AO 调制） */
-      + 0.6 * diffuse * shadow            /* 漫反射 × 阴影 */
+      0.45 * ao                           /* 较高环境光基底——保持流光色彩可见 */
+      + 0.45 * diffuse * shadow           /* 漫反射——略弱于环境光，避免暗面太黑 */
     )
-    + specular * 0.6 * shadow             /* 镜面高光 */
-    + fresnel * bgColor * 0.5             /* Fresnel 反射极光环境色 */
-    + fresnel * vec3(1.0) * 0.15;         /* Fresnel 白色辉光 */
+    + specular * 0.5 * shadow             /* 镜面高光 */
+    + fresnel * iridRGB * 0.35            /* Fresnel 反射虹彩色（非灰色环境） */
+    + fresnel * vec3(1.0) * 0.1;          /* 边缘微弱白色辉光 */
 
     /*
      * 半透明合成：流体高度透明，极光背景透过可见。
