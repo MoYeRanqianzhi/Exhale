@@ -1,30 +1,27 @@
 /**
- * 极光网格渐变 —— GLSL 着色器源代码（顶点 + 片元）。
+ * 极光 + 3D 有机流体 —— GLSL 着色器源代码（顶点 + 片元）。
  *
  * 本文件导出两个 GLSL 字符串常量：
  *   - AURORA_VERT_SRC：全屏四边形顶点着色器
- *   - AURORA_FRAG_SRC：极光网格渐变片元着色器
+ *   - AURORA_FRAG_SRC：极光渐变 + SDF 射线行进 3D metaball 片元着色器
  *
- * 核心算法：
- *   - 使用与消散特效 v2 相同的 mod-289 多项式置换哈希（fp32 精确、无 sin、移动 GPU 安全）
- *   - 简化版值噪声（不需要解析梯度——极光只需平滑标量场）
- *   - 3 层八度噪声（频率 0.5 / 1.0 / 2.0）叠加形成有机流动感
- *   - 5 色极光渐变区域，smoothstep 平滑过渡
- *   - 鼠标位置影响梯度偏移（微妙的交互反馈）
- *   - 焦点模式调光（uDim 0=正常 → 1=全暗）
+ * 3D 渲染方案：SDF 射线行进（Signed Distance Field Ray Marching）
+ *   - 5 个 metaball 用 smooth minimum 融合，形成有机流体造型
+ *   - 每个球体沿 Lissajous 曲线做非线性运动（弹簧缓动 + 呼吸缩放）
+ *   - Phong 光照 + Fresnel 边缘辉光 + 半透明玻璃材质
+ *   - 极光渐变作为环境色反射到流体表面
+ *   - 鼠标位置微妙地吸引流体（交互反馈）
  *
- * WebGL 兼容性约束（与 dissolve-v2 保持一致）：
- *   - GLSL ES 1.0 语法（attribute/varying/gl_FragColor）
- *   - 无 bitwise 运算——哈希用 mod-289 多项式置换
- *   - 无 textureGrad 等 WebGL2 特有函数
- *   - precision mediump float（片元着色器）
+ * 性能预算：
+ *   - 全屏 quad（2 三角形）+ 每像素最多 80 步射线行进
+ *   - 5 个 metaball SDF 评估 × 80 步 ≈ 400 SDF/像素
+ *   - 1080p ≈ 800M SDF/帧——桌面 GPU 轻松；移动端靠 early-exit 控制
+ *
+ * WebGL 兼容性：GLSL ES 1.0（无 bitwise、无 textureGrad）
  */
 
 /* ====================================================================== *
- * 顶点着色器 —— 全屏四边形（triangle strip，4 顶点）
- *
- * 输入：aPos ∈ {(-1,-1), (1,-1), (-1,1), (1,1)}（NDC 四角）
- * 输出：vUV ∈ (0,0)..(1,1)，Y 翻转到屏幕空间（左上角为原点）
+ * 顶点着色器 —— 全屏四边形（不变）
  * ====================================================================== */
 
 export const AURORA_VERT_SRC = /* glsl */ `
@@ -35,29 +32,20 @@ attribute vec2 aPos;
 varying vec2 vUV;
 
 void main() {
-  /* NDC → UV 映射：x 从 [-1,1] 映射到 [0,1]，y 翻转后映射到 [0,1]
-   * 翻转 Y 轴使坐标系与屏幕一致——(0,0) 在左上角 */
-  vUV = vec2(
-    aPos.x * 0.5 + 0.5,           /* x: -1→0, +1→1 */
-    1.0 - (aPos.y * 0.5 + 0.5)    /* y: +1→0(顶), -1→1(底)，翻转为屏幕坐标 */
-  );
-
-  /* 直接输出 NDC 坐标（全屏覆盖，无需变换矩阵） */
+  vUV = vec2(aPos.x * 0.5 + 0.5, 1.0 - (aPos.y * 0.5 + 0.5));
   gl_Position = vec4(aPos, 0.0, 1.0);
 }
 `;
 
 /* ====================================================================== *
- * 片元着色器 —— 极光网格渐变核心
+ * 片元着色器 —— 极光渐变 + 3D Metaball 射线行进
  *
- * 算法流程：
- *   1. mod-289 值噪声（与 dissolve-v2 同源的哈希方案）
- *   2. 3 层八度叠加（频率 0.5/1.0/2.0，振幅递减）产生有机流场
- *   3. 5 个颜色区域由噪声值 + UV 位置联合控制
- *   4. smoothstep 过渡确保颜色融合无硬边
- *   5. 鼠标位置微调梯度方向（交互反馈）
- *   6. uDim 调光（焦点模式渐暗）
- *   7. 预乘 alpha 输出
+ * 渲染管线：
+ *   1. 极光背景：mod-289 值噪声 FBM + 5 色渐变（作为"天空"）
+ *   2. 3D 场景：5 个 metaball SDF smooth-union → 射线行进
+ *   3. 光照：Phong 漫反射 + 镜面高光 + Fresnel 边缘光
+ *   4. 合成：半透明流体 alpha-over 极光背景
+ *   5. 调光：uDim 控制焦点模式渐暗
  * ====================================================================== */
 
 export const AURORA_FRAG_SRC = /* glsl */ `
@@ -67,179 +55,368 @@ precision mediump float;
 varying vec2 vUV;
 
 /* ---- Uniforms ---- */
-uniform float uTime;        /* 时间（秒），用于驱动噪声流动 */
-uniform vec2  uResolution;  /* 画布分辨率（设备像素），用于修正宽高比 */
-uniform float uDim;         /* 调光因子：0=正常亮度，1=完全暗 */
-uniform vec2  uMouse;       /* 鼠标归一化坐标 (0-1)，驱动梯度偏移 */
+uniform float uTime;        /* 时间（秒） */
+uniform vec2  uResolution;  /* 画布设备像素分辨率 */
+uniform float uDim;         /* 调光：0=正常, 1=全暗 */
+uniform vec2  uMouse;       /* 鼠标归一化坐标 (0-1) */
 
-/* 极光五色组（归一化 RGB，由 CPU 端从 CSS 令牌读取并传入） */
-uniform vec3  uColor1;      /* 薄荷绿 --color-aurora-1 */
-uniform vec3  uColor2;      /* 天空蓝 --color-aurora-2 */
-uniform vec3  uColor3;      /* 薰衣草 --color-aurora-3 */
-uniform vec3  uColor4;      /* 樱花粉 --color-aurora-4 */
-uniform vec3  uColor5;      /* 蜜桃橙 --color-aurora-5 */
+/* 极光五色 */
+uniform vec3 uColor1;       /* 薄荷绿 */
+uniform vec3 uColor2;       /* 天空蓝 */
+uniform vec3 uColor3;       /* 薰衣草 */
+uniform vec3 uColor4;       /* 樱花粉 */
+uniform vec3 uColor5;       /* 蜜桃橙 */
 
-/* ==================================================================== *
- * mod-289 多项式置换哈希（与 dissolve-v2/shaders.ts 同源）
- *
- * 原理：P(x) = (34x + 10) * x mod 289，其中 289 = 17²
- * 对整数 0..288 产生伪随机置换，fp32 精确到 ~2^23
- * 无 sin（移动 GPU sin 精度不一致）、无 bitwise（GLSL ES 1.0 不支持）
- * ==================================================================== */
+
+/* ══════════════════════════════════════════════════════════════════════
+ * §A  mod-289 值噪声（与 dissolve-v2 同源的哈希）
+ * ══════════════════════════════════════════════════════════════════════ */
+
 float mod289f(float x) { return x - floor(x / 289.0) * 289.0; }
 vec2  mod289v2(vec2  x) { return x - floor(x / 289.0) * 289.0; }
-
-/* 置换函数 P(x) = ((34x + 10) * x) mod 289 */
 float permute1(float x) { return mod289f(((x * 34.0) + 10.0) * x); }
 
-/* ==================================================================== *
- * 简化版 2D 值噪声（仅返回标量值，不需要解析梯度）
- *
- * 与 dissolve-v2 的 valueNoise2D 使用相同的哈希方案，
- * 但省略梯度计算——极光渐变只需平滑标量场驱动颜色混合。
- *
- * quintic Hermite 插值 u(t) = t³(6t²−15t+10)，保证 C² 连续
- * （梯度可微——噪声过渡无可见棱角）。
- *
- * @param p  采样坐标（噪声域）
- * @return   标量噪声值 ∈ 约 [-1, 1]
- * ==================================================================== */
+/* 简化版 2D 值噪声（标量输出，无梯度） */
 float valueNoise(vec2 p) {
-  /* 整数格点（mod 289 保证哈希输入在 fp32 精确范围内） */
   vec2 i = mod289v2(floor(p));
-  /* 小数部分（格内位置） */
   vec2 f = fract(p);
-
-  /* 四角置换哈希 → 伪随机值 ∈ [-1, 1] */
-  float py0 = permute1(i.y);         /* 行 y=0 的初始哈希 */
-  float py1 = permute1(i.y + 1.0);   /* 行 y=1 的初始哈希 */
-  float h00 = permute1(py0 + i.x);           /* 左下角 */
-  float h10 = permute1(py0 + i.x + 1.0);     /* 右下角 */
-  float h01 = permute1(py1 + i.x);           /* 左上角 */
-  float h11 = permute1(py1 + i.x + 1.0);     /* 右上角 */
-
-  /* 归一化到 [-1, 1]：289/2 ≈ 144.5 */
-  h00 = h00 / 144.5 - 1.0;
-  h10 = h10 / 144.5 - 1.0;
-  h01 = h01 / 144.5 - 1.0;
-  h11 = h11 / 144.5 - 1.0;
-
-  /* quintic Hermite 插值（C² 连续——避免噪声过渡棱角） */
+  float py0 = permute1(i.y);
+  float py1 = permute1(i.y + 1.0);
+  float h00 = permute1(py0 + i.x) / 144.5 - 1.0;
+  float h10 = permute1(py0 + i.x + 1.0) / 144.5 - 1.0;
+  float h01 = permute1(py1 + i.x) / 144.5 - 1.0;
+  float h11 = permute1(py1 + i.x + 1.0) / 144.5 - 1.0;
   vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-
-  /* 双线性混合 → 最终标量值 */
-  float a = mix(h00, h10, u.x);  /* 底行插值 */
-  float b = mix(h01, h11, u.x);  /* 顶行插值 */
-  return mix(a, b, u.y);         /* 纵向插值 */
+  return mix(mix(h00, h10, u.x), mix(h01, h11, u.x), u.y);
 }
 
-/* ==================================================================== *
- * 分形布朗运动（FBM）—— 3 层八度噪声叠加
- *
- * 频率：0.5 / 1.0 / 2.0（从粗到细，模拟不同尺度的流动结构）
- * 振幅：0.5 / 0.35 / 0.15（高频振幅递减——避免杂乱，保持柔和感）
- *
- * 每层使用不同的时间偏移和方向，确保各层运动轨迹不重合，
- * 产生有机的、非周期性的流动感。
- *
- * @param st     采样坐标（宽高比修正后的 UV）
- * @param time   时间参数（驱动流动动画）
- * @return       叠加后的噪声值 ∈ 约 [-1, 1]
- * ==================================================================== */
+/* 3 层 FBM（极光背景 + 流体颜色采样共用） */
 float fbm3(vec2 st, float time) {
-  float value = 0.0;
-
-  /* 第一层（低频 0.5×）：大尺度缓慢漂移，构成极光的基本形态 */
-  /* 对角线运动（0.06, 0.04）避免纯水平/垂直的人工感 */
-  value += 0.5 * valueNoise(st * 0.5 + vec2(time * 0.06, time * 0.04));
-
-  /* 第二层（中频 1.0×）：中等尺度结构，丰富细节
-   * 反方向运动产生交错流动感（-0.04, 0.07） */
-  value += 0.35 * valueNoise(st * 1.0 + vec2(-time * 0.04, time * 0.07));
-
-  /* 第三层（高频 2.0×）：精细纹理，增加有机质感
-   * 斜向运动（0.09, -0.05）与前两层方向都不同 */
-  value += 0.15 * valueNoise(st * 2.0 + vec2(time * 0.09, -time * 0.05));
-
-  return value;
+  float v = 0.0;
+  v += 0.5  * valueNoise(st * 0.5 + vec2(time * 0.06, time * 0.04));
+  v += 0.35 * valueNoise(st * 1.0 + vec2(-time * 0.04, time * 0.07));
+  v += 0.15 * valueNoise(st * 2.0 + vec2(time * 0.09, -time * 0.05));
+  return v;
 }
 
-/* ==================================================================== *
- * 主函数 —— 极光网格渐变合成
- * ==================================================================== */
-void main() {
-  /* ---- 坐标准备：修正宽高比，使噪声在非正方形画布上不变形 ---- */
+
+/* ══════════════════════════════════════════════════════════════════════
+ * §B  极光背景渐变（5 色加权混合）
+ * ══════════════════════════════════════════════════════════════════════ */
+
+vec3 auroraGradient(vec2 uv, float time) {
   float aspect = uResolution.x / uResolution.y;
-  /* 将 UV (0,1) 拉伸为宽高比正确的坐标系 */
-  vec2 st = vec2(vUV.x * aspect, vUV.y);
+  vec2 st = vec2(uv.x * aspect, uv.y) + (uMouse - 0.5) * 0.3;
 
-  /* ---- 鼠标影响：在噪声采样坐标上施加微妙偏移 ---- */
-  /* 鼠标从中心的偏移量（归一化到 -0.5..0.5） */
-  vec2 mouseOffset = (uMouse - 0.5);
-  /* 偏移强度 0.3：足以感知互动但不破坏整体构图 */
-  st += mouseOffset * 0.3;
+  float n1 = fbm3(st, time);
+  float n2 = fbm3(st + vec2(5.2, 1.3), time * 0.8);
+  float dist = length(uv - 0.5) * 2.0;
 
-  /* ---- 噪声场采样：在时间轴上平移产生流动动画 ---- */
-  /* 主噪声场：驱动颜色区域划分 */
-  float n1 = fbm3(st, uTime);
-
-  /* 第二噪声场：用不同的坐标偏移和时间速率，
-   * 产生与主场独立的变化——用于颜色之间的交叉过渡 */
-  float n2 = fbm3(st + vec2(5.2, 1.3), uTime * 0.8);
-
-  /* ---- 5 色渐变区域映射 ---- */
-  /* 策略：用 UV 位置 + 噪声值的线性组合构建 5 个"权重场"，
-   * 每个场在空间上有不同的优势区域，通过 smoothstep 柔化边界。
-   *
-   * 混合公式的核心思想：
-   *   - 基础位置权重（UV 坐标的线性函数）确定每色的空间中心
-   *   - 噪声扰动使边界有机波动，而非静态的线性分割
-   *   - smoothstep 过渡带宽 ~0.3 确保颜色融合而非硬切 */
-
-  /* 角度场：UV 坐标绕中心的角度位置（用于环形分色） */
-  vec2 centered = vUV - 0.5;
-  /* atan 返回弧度 -π..π，归一化到 0..1 形成角度参数 */
-  float angle = atan(centered.y, centered.x) / 6.283185 + 0.5;
-
-  /* 径向距离场（用于从中心到边缘的渐变变化） */
-  float dist = length(centered) * 2.0;
-
-  /* 各颜色的原始权重 = 空间位置偏好 + 噪声扰动 */
-  /* 颜色 1（薄荷绿）：偏好左上区域 */
-  float w1 = smoothstep(-0.1, 0.4, n1 * 0.6 + (1.0 - vUV.x) * 0.3 + (1.0 - vUV.y) * 0.2 - 0.2);
-  /* 颜色 2（天空蓝）：偏好右上区域 */
-  float w2 = smoothstep(-0.1, 0.4, n2 * 0.6 + vUV.x * 0.3 + (1.0 - vUV.y) * 0.2 - 0.2);
-  /* 颜色 3（薰衣草）：偏好中央区域 */
+  float w1 = smoothstep(-0.1, 0.4, n1 * 0.6 + (1.0 - uv.x) * 0.3 + (1.0 - uv.y) * 0.2 - 0.2);
+  float w2 = smoothstep(-0.1, 0.4, n2 * 0.6 + uv.x * 0.3 + (1.0 - uv.y) * 0.2 - 0.2);
   float w3 = smoothstep(-0.1, 0.4, n1 * 0.5 + n2 * 0.3 + (1.0 - dist) * 0.3 - 0.15);
-  /* 颜色 4（樱花粉）：偏好左下区域 */
-  float w4 = smoothstep(-0.1, 0.4, -n1 * 0.5 + (1.0 - vUV.x) * 0.3 + vUV.y * 0.3 - 0.2);
-  /* 颜色 5（蜜桃橙）：偏好右下区域 */
-  float w5 = smoothstep(-0.1, 0.4, -n2 * 0.5 + vUV.x * 0.3 + vUV.y * 0.3 - 0.2);
-
-  /* ---- 权重归一化：确保所有权重之和为 1.0 ---- */
-  /* 避免除以零：加 epsilon 保底 */
+  float w4 = smoothstep(-0.1, 0.4, -n1 * 0.5 + (1.0 - uv.x) * 0.3 + uv.y * 0.3 - 0.2);
+  float w5 = smoothstep(-0.1, 0.4, -n2 * 0.5 + uv.x * 0.3 + uv.y * 0.3 - 0.2);
   float wSum = w1 + w2 + w3 + w4 + w5 + 0.0001;
-  w1 /= wSum;
-  w2 /= wSum;
-  w3 /= wSum;
-  w4 /= wSum;
-  w5 /= wSum;
 
-  /* ---- 加权混合最终颜色 ---- */
-  vec3 color = uColor1 * w1
-             + uColor2 * w2
-             + uColor3 * w3
-             + uColor4 * w4
-             + uColor5 * w5;
+  return (uColor1*w1 + uColor2*w2 + uColor3*w3 + uColor4*w4 + uColor5*w5) / wSum;
+}
 
-  /* ---- 调光处理（焦点模式） ---- */
-  /* uDim 从 0（正常）到 1（全暗）：线性混合到黑色 */
-  color *= (1.0 - uDim);
 
-  /* ---- 输出：预乘 alpha ---- */
-  /* alpha 固定为 1.0（极光始终完全不透明覆盖背景） */
-  /* 预乘公式：rgb_out = rgb * alpha，此处 alpha=1 所以 rgb 不变 */
-  float alpha = 1.0;
-  gl_FragColor = vec4(color * alpha, alpha);
+/* ══════════════════════════════════════════════════════════════════════
+ * §C  SDF 基本体 + Metaball 融合
+ * ══════════════════════════════════════════════════════════════════════ */
+
+/* 球体 SDF：p 到球心的距离减去半径 */
+float sdSphere(vec3 p, float r) {
+  return length(p) - r;
+}
+
+/*
+ * 光滑最小值（Smooth Minimum）——metaball 融合的灵魂。
+ *
+ * 两个 SDF 场在 k 范围内平滑过渡（而非硬取 min），
+ * 产生有机的"融合/分离"效果。k 越大融合越柔和。
+ *
+ * 公式：polynomial smooth min（Inigo Quilez 经典方案）
+ *   h = clamp(0.5 + 0.5*(b-a)/k, 0, 1)
+ *   result = mix(b, a, h) - k*h*(1-h)
+ */
+float smin(float a, float b, float k) {
+  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+  return mix(b, a, h) - k * h * (1.0 - h);
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+ * §D  非线性运动——Lissajous 曲线 + 弹簧缓动
+ *
+ * 每个 metaball 沿独立的 Lissajous 曲线运动：
+ *   - 各轴频率比用无理数（黄金比例 1.618）错开，避免周期性重复
+ *   - smoothstep 缓动在极值点产生"停顿-滑行"的非线性节奏
+ *   - 呼吸缩放：半径随时间做正弦波动（生命感）
+ *   - 鼠标吸引：流体微微偏向光标方向
+ * ══════════════════════════════════════════════════════════════════════ */
+
+/* 非线性缓动函数：在 0 和 1 附近减速，中间加速 */
+float easeInOut(float t) {
+  return smoothstep(0.0, 1.0, t);
+}
+
+/*
+ * 计算第 id 个 metaball 的世界坐标位置。
+ *
+ * @param id    球体编号（0-4）
+ * @param t     时间（秒）
+ * @param mouse 鼠标偏移（-0.5 到 0.5）
+ */
+vec3 ballPosition(float id, float t, vec2 mouse) {
+  /* 黄金比例相位偏移——每个球的运动轨迹完全独立 */
+  float phase = id * 1.618;
+  /* 速度差异：不同球体的运动节奏不同 */
+  float speed = 0.25 + id * 0.08;
+
+  /* Lissajous 参数——各轴频率比为无理数，永不重复 */
+  float tx = t * speed + phase;
+  float ty = t * speed * 0.618 + phase * 2.3;
+  float tz = t * speed * 0.382 + phase * 3.7;
+
+  /*
+   * 非线性节奏：对 sin 的输入施加缓动。
+   * fract 取周期内位置 → easeInOut 扭曲时间 → 重映射到角度
+   * 效果：球体在极值点短暂停顿，然后流畅滑向下一个位置
+   */
+  float ex = easeInOut(fract(tx * 0.15)) * 6.283185;
+  float ey = easeInOut(fract(ty * 0.12)) * 6.283185;
+  float ez = easeInOut(fract(tz * 0.10)) * 6.283185;
+
+  /* Lissajous 曲线（各轴不同振幅，z 轴较浅保持大部分在可视区） */
+  float x = sin(ex) * 1.8;
+  float y = cos(ey) * 1.2;
+  float z = sin(ez) * 0.8;
+
+  /* 鼠标吸引：流体微微偏向光标方向（交互感） */
+  x += mouse.x * 0.5;
+  y -= mouse.y * 0.4;
+
+  return vec3(x, y, z);
+}
+
+/*
+ * 第 id 个 metaball 的呼吸半径。
+ * 基础半径 + 正弦呼吸波动，各球相位不同。
+ */
+float ballRadius(float id, float t) {
+  float base = 0.45 + id * 0.05;
+  float breathe = sin(t * 0.6 + id * 2.1) * 0.08;
+  return base + breathe;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+ * §E  场景 SDF——5 个 metaball smooth-union
+ * ══════════════════════════════════════════════════════════════════════ */
+
+/*
+ * 场景距离场：5 个 metaball 用 smin 融合。
+ * 返回到最近表面的距离。
+ *
+ * 融合系数 k=0.7：产生明显的有机融合效果。
+ * k 越大 → 融合越广 → 形体越像"一坨"；k 越小 → 球体越分明。
+ */
+float sceneSDF(vec3 p, float t, vec2 mouse) {
+  float d = 1e10;
+  /* 展开循环（GLSL ES 1.0 要求循环次数编译时已知） */
+  d = smin(d, sdSphere(p - ballPosition(0.0, t, mouse), ballRadius(0.0, t)), 0.7);
+  d = smin(d, sdSphere(p - ballPosition(1.0, t, mouse), ballRadius(1.0, t)), 0.7);
+  d = smin(d, sdSphere(p - ballPosition(2.0, t, mouse), ballRadius(2.0, t)), 0.7);
+  d = smin(d, sdSphere(p - ballPosition(3.0, t, mouse), ballRadius(3.0, t)), 0.7);
+  d = smin(d, sdSphere(p - ballPosition(4.0, t, mouse), ballRadius(4.0, t)), 0.7);
+  return d;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+ * §F  射线行进 + 法线 + 光照
+ * ══════════════════════════════════════════════════════════════════════ */
+
+/*
+ * SDF 法线：用中央差分从距离场梯度计算。
+ *
+ * 在 p 点沿 ±x, ±y, ±z 微小偏移，采样距离场差值，
+ * 归一化后即为表面法线方向。
+ */
+vec3 calcNormal(vec3 p, float t, vec2 mouse) {
+  vec2 e = vec2(0.002, 0.0);
+  return normalize(vec3(
+    sceneSDF(p + e.xyy, t, mouse) - sceneSDF(p - e.xyy, t, mouse),
+    sceneSDF(p + e.yxy, t, mouse) - sceneSDF(p - e.yxy, t, mouse),
+    sceneSDF(p + e.yyx, t, mouse) - sceneSDF(p - e.yyx, t, mouse)
+  ));
+}
+
+/*
+ * 射线行进（Ray Marching）核心循环。
+ *
+ * 从相机原点 ro 沿方向 rd 逐步前进，每步前进距离 = 当前点到场景的最近距离。
+ * 当距离小于阈值（0.002）时判定为"命中表面"。
+ *
+ * @return 命中距离 t（>0 表示命中），-1.0 表示未命中（射线飞出场景）
+ */
+float rayMarch(vec3 ro, vec3 rd, float t_time, vec2 mouse) {
+  float t = 0.0;
+  /* 最多 80 步——精度与性能的平衡 */
+  for (int i = 0; i < 80; i++) {
+    vec3 p = ro + rd * t;
+    float d = sceneSDF(p, t_time, mouse);
+    /* 命中表面（距离足够小） */
+    if (d < 0.002) return t;
+    /* 前进距离 = SDF 值（sphere tracing 保证不穿透） */
+    t += d;
+    /* 超出远平面——终止（避免浪费计算） */
+    if (t > 25.0) break;
+  }
+  return -1.0;
+}
+
+/*
+ * 软阴影（Soft Shadow）。
+ *
+ * 从表面点向光源方向做射线行进，
+ * 记录路径上最接近其他表面的距离，用于估算半影宽度。
+ * 结果 ∈ [0, 1]：0=完全遮挡，1=完全照亮。
+ *
+ * k 参数控制阴影柔和度——越大越硬。
+ */
+float softShadow(vec3 ro, vec3 rd, float mint, float maxt, float k, float t_time, vec2 mouse) {
+  float res = 1.0;
+  float t = mint;
+  for (int i = 0; i < 32; i++) {
+    float h = sceneSDF(ro + rd * t, t_time, mouse);
+    /* 记录最小 h/t 比值——越小阴影越深 */
+    res = min(res, k * h / t);
+    t += clamp(h, 0.02, 0.2);
+    if (t > maxt) break;
+  }
+  return clamp(res, 0.0, 1.0);
+}
+
+/*
+ * 环境遮蔽（Ambient Occlusion）近似。
+ *
+ * 沿法线方向取 5 个采样点，比较期望距离和实际 SDF 值。
+ * 差值越大说明该方向上有几何体遮挡→AO 越深。
+ */
+float calcAO(vec3 pos, vec3 nor, float t_time, vec2 mouse) {
+  float occ = 0.0;
+  float sca = 1.0;
+  for (int i = 0; i < 5; i++) {
+    float h = 0.01 + 0.12 * float(i) / 4.0;
+    float d = sceneSDF(pos + h * nor, t_time, mouse);
+    occ += (h - d) * sca;
+    sca *= 0.95;
+  }
+  return clamp(1.0 - 3.0 * occ, 0.0, 1.0);
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+ * §G  主函数——合成背景 + 3D 流体
+ * ══════════════════════════════════════════════════════════════════════ */
+
+void main() {
+  /* ---- 屏幕 UV 和宽高比修正 ---- */
+  vec2 uv = vUV;
+  float aspect = uResolution.x / uResolution.y;
+
+  /* 鼠标偏移（用于流体吸引和背景偏移） */
+  vec2 mouse = uMouse - 0.5;
+
+  /* ---- 第一层：极光背景渐变 ---- */
+  vec3 bgColor = auroraGradient(uv, uTime);
+
+  /* ---- 第二层：3D Metaball 射线行进 ---- */
+
+  /*
+   * 相机设置（简单针孔模型）：
+   *   - ro: 相机位置，在 z=-4.5 处向正 z 方向看
+   *   - rd: 射线方向，由像素坐标 + 焦距 fov 决定
+   *   - fov: 焦距 1.2 ≈ 45° 视角（不太鱼眼，不太望远）
+   */
+  float fov = 1.2;
+  vec2 screenCoord = (gl_FragCoord.xy - 0.5 * uResolution) / uResolution.y;
+  vec3 ro = vec3(0.0, 0.0, -4.5);
+  vec3 rd = normalize(vec3(screenCoord, fov));
+
+  /* 射线行进——寻找流体表面 */
+  float hitDist = rayMarch(ro, rd, uTime, mouse);
+
+  if (hitDist > 0.0) {
+    /* ---- 命中流体表面 ---- */
+    vec3 hitPos = ro + rd * hitDist;
+    vec3 normal = calcNormal(hitPos, uTime, mouse);
+
+    /* 光源方向（从右上方照射）*/
+    vec3 lightDir = normalize(vec3(0.6, 0.8, -0.5));
+
+    /* Phong 漫反射 */
+    float diffuse = max(dot(normal, lightDir), 0.0);
+
+    /* Phong 镜面高光（指数 64 = 较锐利的高光点） */
+    vec3 halfVec = normalize(lightDir - rd);
+    float specular = pow(max(dot(normal, halfVec), 0.0), 64.0);
+
+    /*
+     * Fresnel 效应（Schlick 近似）：
+     * 视线与表面越接近平行 → 反射率越高 → 边缘辉光。
+     * 这是流体半透明感的关键——边缘亮，中心透。
+     */
+    float fresnel = pow(1.0 - max(dot(normal, -rd), 0.0), 3.0);
+
+    /* 软阴影 */
+    float shadow = softShadow(hitPos + normal * 0.01, lightDir, 0.02, 5.0, 16.0, uTime, mouse);
+
+    /* 环境遮蔽 */
+    float ao = calcAO(hitPos, normal, uTime, mouse);
+
+    /*
+     * 流体颜色：从极光色板采样。
+     * 用表面位置的 XY 坐标驱动颜色混合——
+     * 流体在不同位置呈现不同的极光色调。
+     */
+    float colorMix = sin(hitPos.x * 0.8 + uTime * 0.3) * 0.5 + 0.5;
+    float colorMix2 = cos(hitPos.y * 0.6 + uTime * 0.2) * 0.5 + 0.5;
+    vec3 fluidColor = mix(
+      mix(uColor1, uColor3, colorMix),
+      mix(uColor4, uColor2, colorMix2),
+      smoothstep(-0.5, 0.5, hitPos.z)
+    );
+
+    /* 提亮流体基色（使其在背景上更醒目） */
+    fluidColor = fluidColor * 0.7 + 0.3;
+
+    /* ---- 合成光照 ---- */
+    vec3 litColor = fluidColor * (
+      0.25 * ao                           /* 环境光（AO 调制） */
+      + 0.6 * diffuse * shadow            /* 漫反射 × 阴影 */
+    )
+    + specular * 0.6 * shadow             /* 镜面高光 */
+    + fresnel * bgColor * 0.5             /* Fresnel 反射极光环境色 */
+    + fresnel * vec3(1.0) * 0.15;         /* Fresnel 白色辉光 */
+
+    /*
+     * 半透明合成：流体不完全遮挡背景。
+     * alpha = 基础不透明度 + Fresnel 增强边缘。
+     * 效果：中心偏透明（能看到极光），边缘偏实体（辉光感）。
+     */
+    float alpha = 0.65 + fresnel * 0.3;
+    bgColor = mix(bgColor, litColor, alpha);
+  }
+
+  /* ---- 调光（焦点模式） ---- */
+  bgColor *= (1.0 - uDim * 0.65);
+
+  /* ---- 预乘 alpha 输出 ---- */
+  gl_FragColor = vec4(bgColor, 1.0);
 }
 `;
