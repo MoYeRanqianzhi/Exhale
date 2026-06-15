@@ -262,7 +262,7 @@ float sceneSDF(vec3 p, float t, vec2 mouse) {
    * 用较大的 smin k=0.5 让流体触碰容器时产生柔和融合波纹。
    */
   vec3 cardPos = cardPosition(t);
-  d = sdRoundBox(p - cardPos, vec3(1.25, 0.85, 0.06), 0.28);
+  d = sdRoundBox(p - cardPos, vec3(1.75, 0.55, 0.05), 0.25);
 
   /* ── 10 个流体球——用稍大的 k=0.5 融入容器 ── */
   d = smin(d, sdSphere(p - ballPosition(0.0, t, mouse), ballRadius(0.0, t)), 0.5);

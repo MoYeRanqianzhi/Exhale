@@ -151,12 +151,12 @@ export function ExhaleApp() {
    * JSX 渲染
    * ══════════════════════════════════════════════ */
   return (
-    <div className="relative mx-auto flex min-h-dvh max-w-2xl flex-col items-center justify-center gap-6 p-6">
+    <div className="relative mx-auto flex min-h-dvh max-w-4xl flex-col items-center justify-center gap-10 p-6">
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
        * 层 0：WebGL 极光背景（z-0，最底层）
        * dimmed prop 绑定聚焦模式——聚焦时极光减速降饱和（§8 交互 #1）
        * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <MeshAuroraBackground dimmed={isFocused} />
+      <MeshAuroraBackground dimmed={false} />
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
        * 层 20：粒子覆盖层 canvas（z-20）
@@ -181,11 +181,7 @@ export function ExhaleApp() {
       <motion.h1
         className="relative z-10 text-center text-5xl font-black leading-tight tracking-tight"
         initial={{ opacity: 0, y: 16, scale: 0.95 }}
-        animate={{
-          opacity: isFocused ? 0.15 : 1,
-          y: 0,
-          scale: 1,
-        }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ ...SPRING_GENTLE, delay: 0 }}
         style={{
           /* 三色渐变文字（accent -> 薰衣草 -> 深粉） */
@@ -203,23 +199,6 @@ export function ExhaleApp() {
       </motion.h1>
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-       * 副标语（motion.p，z-10）
-       * 弹簧入场 delay 0.08s，聚焦模式淡出至 0.15。
-       * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <motion.p
-        className="relative z-10 text-center text-lg font-medium tracking-[0.05em] text-(--color-ink-2)"
-        initial={{ opacity: 0, y: 16, scale: 0.95 }}
-        animate={{
-          opacity: isFocused ? 0.15 : 1,
-          y: 0,
-          scale: 1,
-        }}
-        transition={{ ...SPRING_GENTLE, delay: 0.08 }}
-      >
-        {t.tagline}
-      </motion.p>
-
-      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
        * 3D 倾斜卡片区域（z-10）
        *
        * 外层 div 设置 perspective: 800px 提供 3D 透视空间。
@@ -233,93 +212,64 @@ export function ExhaleApp() {
         ref={cardContainerRef}
         style={{ perspective: "800px", perspectiveOrigin: "center" }}
       >
+        {/* 容器 = 输入框本体，textarea 填满整个容器 */}
         <motion.div
-          className={`relative z-10 flex w-full flex-col items-center gap-5 rounded-[28px] p-8${
+          className={`relative z-10 w-full overflow-hidden rounded-[28px]${
             phase !== "releasing" ? " animate-gentle-float" : ""
           }`}
           style={{
-            /* 3D 倾斜变换（由 use3DTilt 弹簧值驱动） */
             transform: `rotateX(${tilt.rotateX}deg) rotateY(${tilt.rotateY}deg)`,
             transformStyle: "preserve-3d",
-            /* 全透明容器——视觉形体完全由 WebGL 着色器的圆角矩形 SDF 负责 */
             background: "transparent",
           }}
           initial={{ opacity: 0, y: 20, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ ...SPRING_GENTLE, delay: 0.15 }}
         >
-          {/* sr-only label：屏幕阅读器用户看到的 textarea 标签（§10） */}
           <label htmlFor="exhale-input" className="sr-only">{t.placeholder}</label>
-
-          {/* ── textarea：新拟态凹陷输入框 ──
-           * neu-input 样式：内嵌双向阴影模拟凹槽。
-           * focus 时内发光（accent-pulse glow），聚焦态视觉反馈。
-           * translateZ(10px) 提供视差深度——悬浮在卡片表面之上。
-           * 全部隐私属性保留：spellCheck / autoComplete / autoCorrect / writingsuggestions。
-           */}
           <textarea
             id="exhale-input"
             ref={taRef}
-            rows={6}
-            maxLength={2000}                    /* 文本上限（裁决 §14-11） */
-            placeholder={t.placeholder}
-            onFocus={handleFocus}               /* 进入聚焦模式（§8 交互 #2） */
-            onBlur={handleBlur}                 /* 退出聚焦模式 */
-            /* ── 隐私红线四件套（§9 第三层）：浏览器侧通道全部关闭 ── */
+            rows={3}
+            maxLength={2000}
+            placeholder="让往事随风"
+            onFocus={handleFocus}
+            onBlur={handleBlur}
             spellCheck={false}
             autoComplete="off"
             autoCorrect="off"
             {...({ writingsuggestions: "false" } as Record<string, string>)}
-            className="w-full resize-none rounded-[20px] bg-transparent p-4 text-(--color-ink) outline-none transition-shadow duration-(--dur-fast) placeholder:text-(--color-ink-2)/60"
-            style={{
-              /* 视差深度：textarea 浮出卡片表面 10px */
-              transform: "translateZ(10px)",
-            }}
+            className="w-full resize-none bg-transparent px-6 py-5 text-(--color-ink) outline-none placeholder:text-(--color-ink-2)/50"
           />
-
-          {/* ── 释放按钮（motion.button）──
-           * 胶囊形 + 墨描边 + accent 底色。
-           * 新拟态凸起阴影 + hover 膨胀 + tap 凹陷。
-           * translateZ(20px) 提供最大视差——按钮悬浮在最前面。
-           * whileHover: scale 1.04 + 外发光 + 内发光脉冲。
-           * whileTap: scale 0.94 + 内嵌凹陷阴影（按压反馈）。
-           */}
-          <motion.button
-            type="button"
-            onClick={onRelease}
-            disabled={phase === "releasing"}
-            className="relative overflow-hidden rounded-(--radius-pill) border-2 border-(--color-ink) bg-(--color-accent) px-8 py-3 font-bold text-(--color-ink) disabled:cursor-not-allowed disabled:opacity-60"
-            style={{
-              /* 视差深度：按钮浮出卡片表面 20px（最前层） */
-              transform: "translateZ(20px)",
-              /* 新拟态凸起投影 */
-              boxShadow:
-                "4px 4px 10px var(--shadow-neu-dark), -4px -4px 10px var(--shadow-neu-light)",
-            }}
-            whileHover={{
-              scale: 1.04,
-              boxShadow:
-                "6px 6px 16px var(--shadow-neu-dark), -6px -6px 16px var(--shadow-neu-light), inset 0 0 20px var(--glow-accent-pulse)",
-            }}
-            whileTap={{
-              scale: 0.94,
-              boxShadow:
-                "inset 4px 4px 8px var(--shadow-neu-inset-dark), inset -4px -4px 8px var(--shadow-neu-inset-light)",
-            }}
-            transition={SPRING_BOUNCY}
-          >
-            {t.releaseButton}
-          </motion.button>
-
-          {/* 隐私承诺一行——卡片内底部，translateZ(5px) 轻微视差 */}
-          <p
-            className="text-center text-sm text-(--color-ink-2)"
-            style={{ transform: "translateZ(5px)" }}
-          >
-            {t.privacyLine}
-          </p>
         </motion.div>
       </div>
+
+      {/* ── 释放按钮——容器外部，下方留出间距 ── */}
+      <motion.button
+        type="button"
+        onClick={onRelease}
+        disabled={phase === "releasing"}
+        className="relative z-10 mt-2 overflow-hidden rounded-(--radius-pill) border-2 border-(--color-ink) bg-(--color-accent) px-8 py-3 font-bold text-(--color-ink) disabled:cursor-not-allowed disabled:opacity-60"
+        style={{
+          boxShadow:
+            "4px 4px 10px var(--shadow-neu-dark), -4px -4px 10px var(--shadow-neu-light)",
+        }}
+        whileHover={{
+          scale: 1.04,
+          boxShadow:
+            "6px 6px 16px var(--shadow-neu-dark), -6px -6px 16px var(--shadow-neu-light), inset 0 0 20px var(--glow-accent-pulse)",
+        }}
+        whileTap={{
+          scale: 0.94,
+          boxShadow:
+            "inset 4px 4px 8px var(--shadow-neu-inset-dark), inset -4px -4px 8px var(--shadow-neu-inset-light)",
+        }}
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={SPRING_BOUNCY}
+      >
+        随风飘散
+      </motion.button>
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
        * 层 30：安慰语 toast（z-30，最顶层）
@@ -359,17 +309,6 @@ export function ExhaleApp() {
         {comfort ? t.srReleased : ""}
       </div>
 
-      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-       * 页脚：隐私标识（motion.footer，z-10）
-       * 聚焦模式下弹簧过渡至 opacity 0.15。
-       * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <motion.footer
-        className="fixed bottom-4 z-10 text-xs text-(--color-ink-2)"
-        animate={{ opacity: isFocused ? 0.15 : 1 }}
-        transition={SPRING_GENTLE}
-      >
-        {t.footer}
-      </motion.footer>
     </div>
   );
 }
