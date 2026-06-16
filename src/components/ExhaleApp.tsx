@@ -251,7 +251,7 @@ export function ExhaleApp() {
         {/* 容器 = 输入框本体，textarea 填满整个容器 */}
         <motion.div
           ref={cardInnerRef}
-          className={`relative z-10 h-[160px] w-full overflow-hidden rounded-[28px] px-8 py-6${
+          className={`relative z-10 h-[160px] w-full overflow-hidden rounded-[28px]${
             phase !== "releasing" ? " animate-gentle-float" : ""
           }`}
           style={{
@@ -275,7 +275,7 @@ export function ExhaleApp() {
             autoComplete="off"
             autoCorrect="off"
             {...({ writingsuggestions: "false" } as Record<string, string>)}
-            className="h-full w-full resize-none rounded-[20px] bg-transparent px-4 py-3 text-lg text-(--color-ink) outline-none placeholder:text-(--color-ink-2)"
+            className="h-full w-full resize-none bg-transparent px-8 py-6 text-lg text-(--color-ink) outline-none placeholder:text-(--color-ink-2)"
           />
         </motion.div>
       </div>
@@ -286,7 +286,7 @@ export function ExhaleApp() {
         type="button"
         onClick={onRelease}
         disabled={phase === "releasing"}
-        className="relative z-10 flex h-[52px] w-[180px] cursor-pointer items-center justify-center rounded-[20px] bg-transparent text-center text-base font-bold tracking-widest text-white disabled:cursor-not-allowed disabled:opacity-60"
+        className="relative z-10 flex h-[58px] w-[140px] cursor-pointer items-center justify-center rounded-[20px] bg-transparent text-center text-base font-bold tracking-widest text-white disabled:cursor-not-allowed disabled:opacity-60"
         style={{
           /*
            * mix-blend-mode: overlay 让文字与下层流体"融合"——
