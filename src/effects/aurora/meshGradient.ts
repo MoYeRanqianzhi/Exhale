@@ -42,6 +42,12 @@ export interface MeshAuroraRenderer {
   /** 设置鼠标归一化坐标（0-1，左上角为原点） */
   setMouse(x: number, y: number): void;
 
+  /** 设置 DOM 元素位置（像素坐标，内部自动换算为 3D 坐标） */
+  setDOMRects(
+    cardRect: { x: number; y: number; w: number; h: number },
+    btnRect: { x: number; y: number },
+  ): void;
+
   /** 启动 rAF 渲染循环 */
   start(): void;
 
@@ -233,6 +239,9 @@ export function createMeshAurora(
     uColor3:     gl.getUniformLocation(program, "uColor3"),
     uColor4:     gl.getUniformLocation(program, "uColor4"),
     uColor5:     gl.getUniformLocation(program, "uColor5"),
+    uCardCenter: gl.getUniformLocation(program, "uCardCenter"),
+    uCardHalf:   gl.getUniformLocation(program, "uCardHalf"),
+    uBtnCenter:  gl.getUniformLocation(program, "uBtnCenter"),
   };
 
   /* ================================================================== *
@@ -331,6 +340,9 @@ export function createMeshAurora(
       uColor3:     gl!.getUniformLocation(program, "uColor3"),
       uColor4:     gl!.getUniformLocation(program, "uColor4"),
       uColor5:     gl!.getUniformLocation(program, "uColor5"),
+      uCardCenter: gl!.getUniformLocation(program, "uCardCenter"),
+      uCardHalf:   gl!.getUniformLocation(program, "uCardHalf"),
+      uBtnCenter:  gl!.getUniformLocation(program, "uBtnCenter"),
     };
 
     /* 重新创建 VBO 并上传顶点数据 */
@@ -507,6 +519,38 @@ export function createMeshAurora(
 
       gl!.useProgram(program);
       gl!.uniform2f(uLoc.uMouse, x, y);
+    },
+
+    /* ---------------------------------------------------------------- *
+     * setDOMRects：将 DOM 像素坐标换算为 3D 坐标，更新 SDF 位置 uniform
+     *
+     * 换算公式（针孔相机模型）：
+     *   screenCoord = (pixel - viewport/2) / viewportHeight
+     *   3D坐标 = screenCoord * cameraZ / fov = screenCoord * 4.5 / 1.2 = screenCoord * 3.75
+     * Y 轴翻转（屏幕 Y 向下，3D Y 向上）
+     * ---------------------------------------------------------------- */
+    setDOMRects(
+      cardRect: { x: number; y: number; w: number; h: number },
+      btnRect: { x: number; y: number },
+    ): void {
+      if (contextLost || destroyed) return;
+
+      const vw = canvas.clientWidth;
+      const vh = canvas.clientHeight;
+      const scale = 3.75; /* cameraZ / fov = 4.5 / 1.2 */
+
+      /* 像素中心→3D 坐标 */
+      const cardCx = ((cardRect.x + cardRect.w / 2) - vw / 2) / vh * scale;
+      const cardCy = -((cardRect.y + cardRect.h / 2) - vh / 2) / vh * scale;
+      const cardHw = (cardRect.w / 2) / vh * scale;
+      const cardHh = (cardRect.h / 2) / vh * scale;
+      const btnCx = (btnRect.x - vw / 2) / vh * scale;
+      const btnCy = -(btnRect.y - vh / 2) / vh * scale;
+
+      gl!.useProgram(program);
+      gl!.uniform2f(uLoc.uCardCenter, cardCx, cardCy);
+      gl!.uniform2f(uLoc.uCardHalf, cardHw, cardHh);
+      gl!.uniform2f(uLoc.uBtnCenter, btnCx, btnCy);
     },
 
     /* ---------------------------------------------------------------- *

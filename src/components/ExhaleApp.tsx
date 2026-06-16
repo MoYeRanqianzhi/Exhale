@@ -33,12 +33,12 @@
  *   - aria-live="polite" sr-only 播报区域（释放结果对 SR 用户同样"被听见"）
  *   - sr-only label 关联 textarea
  */
-import { useRef, useState, useCallback } from "react";
+import { useRef, useState, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { zhCN as t } from "@/i18n/messages/zh-CN";
 import { useDissolveEffect } from "@/hooks/useDissolveEffect";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
-import { MeshAuroraBackground } from "@/components/MeshAuroraBackground";
+import { MeshAuroraBackground, type DOMRect2D } from "@/components/MeshAuroraBackground";
 import { use3DTilt } from "@/hooks/use3DTilt";
 
 /** 页面阶段：idle（输入中）| releasing（消散动画中） */
@@ -96,6 +96,37 @@ export function ExhaleApp() {
    * textarea 聚焦时为 true——极光 dimmed、周围元素淡出至 0.15
    */
   const [isFocused, setIsFocused] = useState(false);
+
+  /** 按钮 DOM ref——用于跟踪按钮位置传入 WebGL */
+  const btnRef = useRef<HTMLButtonElement>(null);
+
+  /** 容器和按钮的 DOM 像素位置（驱动 SDF 形状跟随） */
+  const [cardRect, setCardRect] = useState<DOMRect2D>({ x: 0, y: 0, w: 0, h: 0 });
+  const [btnCenter, setBtnCenter] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  /* DOM 位置跟踪：ResizeObserver + 初始化读取 */
+  useEffect(() => {
+    function syncRects() {
+      const cardEl = cardContainerRef.current;
+      const btnEl = btnRef.current;
+      if (cardEl) {
+        const r = cardEl.getBoundingClientRect();
+        setCardRect({ x: r.left, y: r.top, w: r.width, h: r.height });
+      }
+      if (btnEl) {
+        const r = btnEl.getBoundingClientRect();
+        setBtnCenter({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+      }
+    }
+    syncRects();
+    window.addEventListener("resize", syncRects);
+    const ro = new ResizeObserver(syncRects);
+    if (cardContainerRef.current) ro.observe(cardContainerRef.current);
+    return () => {
+      window.removeEventListener("resize", syncRects);
+      ro.disconnect();
+    };
+  }, []);
 
   /* ══════════════════════════════════════════════
    * 回调函数
@@ -156,7 +187,7 @@ export function ExhaleApp() {
        * 层 0：WebGL 极光背景（z-0，最底层）
        * dimmed prop 绑定聚焦模式——聚焦时极光减速降饱和（§8 交互 #1）
        * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <MeshAuroraBackground dimmed={false} />
+      <MeshAuroraBackground dimmed={false} cardRect={cardRect} btnCenter={btnCenter} />
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
        * 层 20：粒子覆盖层 canvas（z-20）
@@ -215,7 +246,7 @@ export function ExhaleApp() {
       >
         {/* 容器 = 输入框本体，textarea 填满整个容器 */}
         <motion.div
-          className={`relative z-10 h-[160px] w-full overflow-hidden rounded-[28px] px-8 py-4${
+          className={`relative z-10 h-[160px] w-full overflow-hidden rounded-[28px] px-8 py-6${
             phase !== "releasing" ? " animate-gentle-float" : ""
           }`}
           style={{
@@ -246,10 +277,21 @@ export function ExhaleApp() {
 
       {/* ── 释放按钮——透明液态风格，文字悬浮 ── */}
       <motion.button
+        ref={btnRef}
         type="button"
         onClick={onRelease}
         disabled={phase === "releasing"}
-        className="relative z-10 cursor-pointer rounded-(--radius-pill) bg-transparent px-8 py-4 text-center text-lg font-bold text-(--color-ink) disabled:cursor-not-allowed disabled:opacity-60"
+        className="relative z-10 flex cursor-pointer items-center justify-center rounded-(--radius-pill) bg-transparent px-10 py-5 text-center text-lg font-bold tracking-widest text-white disabled:cursor-not-allowed disabled:opacity-60"
+        style={{
+          /*
+           * mix-blend-mode: overlay 让文字与下层流体"融合"——
+           * 文字不再是简单叠在流体上面，而是视觉上嵌入流体内部。
+           * 白色文字在粉色流体上呈现为亮粉色，在透明处接近白色。
+           */
+          mixBlendMode: "overlay",
+          /* 多层文字阴影增加嵌入深度感 */
+          textShadow: "0 1px 4px rgba(180, 60, 100, 0.5), 0 0 16px rgba(255, 107, 154, 0.4), 0 -1px 2px rgba(255,255,255,0.3)",
+        }}
         whileHover={{ scale: 1.06 }}
         whileTap={{ scale: 0.92 }}
         initial={{ opacity: 0, y: 12 }}

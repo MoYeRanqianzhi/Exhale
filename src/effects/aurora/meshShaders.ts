@@ -67,6 +67,11 @@ uniform vec3 uColor3;       /* 薰衣草 */
 uniform vec3 uColor4;       /* 樱花粉 */
 uniform vec3 uColor5;       /* 蜜桃橙 */
 
+/* DOM 元素位置（3D 坐标，由 CPU 端从像素坐标换算后传入） */
+uniform vec2 uCardCenter;   /* 容器中心 (x, y) */
+uniform vec2 uCardHalf;     /* 容器半尺寸 (halfW, halfH) */
+uniform vec2 uBtnCenter;    /* 按钮中心 (x, y) */
+
 
 /* ══════════════════════════════════════════════════════════════════════
  * §A  mod-289 值噪声（与 dissolve-v2 同源的哈希）
@@ -249,34 +254,31 @@ float ballRadius(float id, float t) {
  * 保持各球体的个体轮廓同时在相邻处产生有机过渡。
  */
 /*
- * 中央容器的微振位置。
- * 锚定在画面中心 (0,0,0)，仅做极微幅的呼吸式浮动（±0.015 单位）。
- * 与流体球的大幅 Lissajous 运动形成"稳定锚+漂浮粒子"的对比。
+ * 容器微振：在 DOM 传入的中心位置上叠加极微幅呼吸浮动。
  */
 vec3 cardPosition(float t) {
   return vec3(
-    sin(t * 0.15) * 0.015,             /* 水平微颤 */
-    cos(t * 0.12) * 0.02,              /* 垂直微浮 */
-    sin(t * 0.08) * 0.01               /* 前后微呼吸 */
+    uCardCenter.x + sin(t * 0.15) * 0.015,
+    uCardCenter.y + cos(t * 0.12) * 0.02,
+    sin(t * 0.08) * 0.01
   );
 }
 
 float sceneSDF(vec3 p, float t, vec2 mouse) {
   float d = 1e10;
-  float k = 0.4; /* 流体球融合系数 */
+  float k = 0.4;
 
-  /* ── 中央圆角矩形容器 ──
-   * 半尺寸 (1.25, 0.85, 0.06)：宽扁的面板形体。
-   * 圆角 0.28：Apple 风格连续曲率大圆角（占短边 ~33%）。
-   * 用较大的 smin k=0.5 让流体触碰容器时产生柔和融合波纹。
-   */
+  /* ── 中央圆角矩形容器（尺寸由 DOM 传入的 uCardHalf 驱动） ── */
   vec3 cardPos = cardPosition(t);
-  d = sdRoundBox(p - cardPos, vec3(2.2, 0.42, 0.05), 0.22);
+  d = sdRoundBox(p - cardPos, vec3(uCardHalf.x, uCardHalf.y, 0.05), 0.22);
 
-  /* ── 按钮胶囊——容器下方，紧凑饱满 ── */
-  vec3 btnPos = cardPos + vec3(0.0, -0.72, 0.0);
-  btnPos.y += sin(t * 0.2) * 0.01;
-  d = smin(d, sdCapsule(p - btnPos, 0.22, 0.13), 0.25);
+  /* ── 按钮胶囊（位置由 DOM 传入的 uBtnCenter 驱动） ── */
+  vec3 btnPos = vec3(
+    uBtnCenter.x + sin(t * 0.18) * 0.01,
+    uBtnCenter.y + sin(t * 0.2) * 0.01,
+    0.0
+  );
+  d = smin(d, sdCapsule(p - btnPos, 0.22, 0.18), 0.25);
 
   /* ── 10 个流体球——用稍大的 k=0.5 融入容器 ── */
   d = smin(d, sdSphere(p - ballPosition(0.0, t, mouse), ballRadius(0.0, t)), 0.5);
@@ -463,45 +465,29 @@ void main() {
      * 按钮区域使用粉色半透明液态材质（而非纯透明泡泡）。
      * 通过检测命中点到按钮胶囊的距离判定。
      */
-    vec3 btnCenter = cardPosition(uTime) + vec3(0.0, -0.72, 0.0);
+    vec3 btnCenter = vec3(uBtnCenter.x, uBtnCenter.y, 0.0);
     btnCenter.y += sin(uTime * 0.2) * 0.01;
-    float btnDist = sdCapsule(hitPos - btnCenter, 0.22, 0.13);
+    float btnDist = sdCapsule(hitPos - btnCenter, 0.22, 0.18);
     /* btnDist < 0.15 说明在按钮区域内或极近——使用粉色材质 */
     float btnMix = smoothstep(0.15, 0.0, btnDist);
 
-    /* 按钮粉色——直接用高饱和硬编码粉，不依赖淡粉彩令牌 */
-    vec3 btnTint = vec3(1.0, 0.42, 0.60);
+    /* 按钮粉色——高饱和鲜艳粉，作为白色文字的流体底色 */
+    vec3 btnTint = vec3(1.0, 0.38, 0.55);
 
     /* ---- 合成光影（区分按钮 vs 泡泡） ---- */
     vec3 litColor;
     float alpha;
 
-    if (btnMix > 0.01) {
-      /* ── 按钮区域：粉色半透明液态 ── */
-      vec3 btnLit = btnTint * (0.5 + 0.4 * diffuse * shadow) * ao
-                  + specular * vec3(1.0) * 0.5 * shadow
-                  + fresnel * btnTint * 0.4
-                  + fresnel * vec3(1.0) * 0.15;
-      /* 纯泡泡部分 */
-      vec3 bubbleLit = refractedBg * ao * 0.95
-                     + specular * vec3(1.0) * 0.7 * shadow
-                     + fresnel * vec3(1.0) * 0.55
-                     + fresnel * bgColor * 0.15
-                     + pow(fresnel, 3.0) * vec3(1.0) * 0.25;
-      /* 按钮/泡泡混合 */
-      litColor = mix(bubbleLit, btnLit, btnMix);
-      float btnAlpha = 0.70 + fresnel * 0.25;
-      float bubbleAlpha = 0.06 + fresnel * 0.5 + specular * 0.3;
-      alpha = mix(bubbleAlpha, btnAlpha, btnMix);
-    } else {
-      /* ── 非按钮区域：纯透明泡泡 ── */
-      litColor = refractedBg * ao * 0.95
-               + specular * vec3(1.0) * 0.7 * shadow
-               + fresnel * vec3(1.0) * 0.55
-               + fresnel * bgColor * 0.15
-               + pow(fresnel, 3.0) * vec3(1.0) * 0.25;
-      alpha = 0.06 + fresnel * 0.5 + specular * 0.3;
-    }
+    /*
+     * 统一透明泡泡材质——按钮区域仅在 Fresnel 边缘带粉色，
+     * 其余部分和普通泡泡一样全透明。
+     */
+    litColor = refractedBg * ao * 0.95
+             + specular * vec3(1.0) * 0.7 * shadow
+             + fresnel * mix(vec3(1.0), btnTint, btnMix) * 0.55
+             + fresnel * bgColor * 0.15
+             + pow(fresnel, 3.0) * mix(vec3(1.0), btnTint, btnMix) * 0.25;
+    alpha = 0.06 + fresnel * 0.5 + specular * 0.3;
 
     bgColor = mix(bgColor, litColor, alpha);
   }

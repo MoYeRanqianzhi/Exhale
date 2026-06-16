@@ -98,14 +98,21 @@ function readAuroraColors(): [number, number, number][] {
  * 组件 Props
  * ====================================================================== */
 
+/** DOM 元素矩形（像素坐标） */
+export interface DOMRect2D {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 interface MeshAuroraBackgroundProps {
-  /**
-   * 聚焦模式标志（§8 交互 #1）。
-   * 用户聚焦输入框时传入 true，极光进入调光状态：
-   *   - 调用 renderer.setDim(1.0) 使极光渐暗
-   *   - CSS transition 由 globals.css .aurora-container 驱动
-   */
+  /** 聚焦模式标志 */
   dimmed?: boolean;
+  /** 容器的 DOM 像素矩形（驱动 SDF 圆角矩形位置和大小） */
+  cardRect?: DOMRect2D;
+  /** 按钮中心的 DOM 像素坐标 */
+  btnCenter?: { x: number; y: number };
 }
 
 /* ====================================================================== *
@@ -114,6 +121,8 @@ interface MeshAuroraBackgroundProps {
 
 export function MeshAuroraBackground({
   dimmed = false,
+  cardRect,
+  btnCenter,
 }: MeshAuroraBackgroundProps) {
   /** canvas DOM 引用 */
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -187,6 +196,18 @@ export function MeshAuroraBackground({
     if (!renderer) return;
     renderer.setDim(dimmed ? 1.0 : 0.0);
   }, [dimmed]);
+
+  /* ================================================================== *
+   * Effect 2b：DOM 元素位置同步
+   *
+   * cardRect / btnCenter 变化时将像素坐标传入渲染器，
+   * 内部换算为 3D 坐标更新 SDF 形状位置。
+   * ================================================================== */
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!renderer || !cardRect || !btnCenter) return;
+    renderer.setDOMRects(cardRect, btnCenter);
+  }, [cardRect, btnCenter]);
 
   /* ================================================================== *
    * Effect 3：窗口尺寸监听
