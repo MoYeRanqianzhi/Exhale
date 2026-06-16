@@ -153,26 +153,11 @@ export function ExhaleApp() {
     ta.blur();                       /* 收起移动端键盘，让用户看到全屏动画（§3） */
     ta.readOnly = true;              /* 释放期间锁定输入（防止动画中继续打字） */
 
-    /* 锁定容器尺寸——防止内容清空后容器宽高坍塌 */
-    const cardEl = cardInnerRef.current;
-    const savedW = cardEl ? `${cardEl.offsetWidth}px` : "";
-    const savedH = cardEl ? `${cardEl.offsetHeight}px` : "";
-    if (cardEl) {
-      cardEl.style.width = savedW;
-      cardEl.style.height = savedH;
-    }
-
     await release(ta);               /* 消散动画 */
 
     ta.value = "";
     ta.readOnly = false;
-
-    /* 还原容器尺寸为自适应 */
-    if (cardEl) {
-      cardEl.style.width = "";
-      cardEl.style.height = "";
-    }
-    /* 重置 textarea 高度到初始状态（内容已清空） */
+    /* 重置 textarea 动态高度（内容已清空，恢复到 rows 初始高度） */
     ta.style.height = "";
     ta.style.overflow = "hidden";
 
@@ -258,13 +243,13 @@ export function ExhaleApp() {
        * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
       <div
         ref={cardContainerRef}
-        className="w-full"
+        className="w-full shrink-0"
         style={{ perspective: "800px", perspectiveOrigin: "center" }}
       >
         {/* 容器 = 输入框本体，textarea 填满整个容器 */}
         <motion.div
           ref={cardInnerRef}
-          className={`relative z-10 min-h-[120px] w-full min-w-full overflow-hidden rounded-[28px]${
+          className={`relative z-10 min-h-[120px] w-full shrink-0 overflow-hidden rounded-[28px]${
             phase !== "releasing" ? " animate-gentle-float" : ""
           }`}
           style={{
