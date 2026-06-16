@@ -251,7 +251,7 @@ export function ExhaleApp() {
         {/* 容器 = 输入框本体，textarea 填满整个容器 */}
         <motion.div
           ref={cardInnerRef}
-          className={`relative z-10 h-[160px] w-full overflow-hidden rounded-[28px]${
+          className={`relative z-10 w-full overflow-hidden rounded-[28px]${
             phase !== "releasing" ? " animate-gentle-float" : ""
           }`}
           style={{
@@ -268,6 +268,7 @@ export function ExhaleApp() {
             id="exhale-input"
             ref={taRef}
             maxLength={2000}
+            rows={3}
             placeholder="让往事随风"
             onFocus={handleFocus}
             onBlur={handleBlur}
@@ -275,7 +276,17 @@ export function ExhaleApp() {
             autoComplete="off"
             autoCorrect="off"
             {...({ writingsuggestions: "false" } as Record<string, string>)}
-            className="h-full w-full resize-none bg-transparent px-8 py-6 text-lg text-(--color-ink) outline-none placeholder:text-(--color-ink-2)"
+            className="w-full resize-none overflow-hidden bg-transparent px-8 py-6 text-lg text-(--color-ink) outline-none placeholder:text-(--color-ink-2)"
+            style={{ scrollbarWidth: "none" }}
+            onInput={(e) => {
+              /* 动态高度：内容增长时容器跟随扩展，最大不超过视口 40% */
+              const el = e.currentTarget;
+              el.style.height = "auto";
+              const maxH = window.innerHeight * 0.4;
+              el.style.height = `${Math.min(el.scrollHeight, maxH)}px`;
+              /* 超过最大高度时允许滚动（但隐藏滚动条） */
+              el.style.overflow = el.scrollHeight > maxH ? "auto" : "hidden";
+            }}
           />
         </motion.div>
       </div>

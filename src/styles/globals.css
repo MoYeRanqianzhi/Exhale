@@ -12,6 +12,10 @@ body {
   font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 
+/* 输入框隐藏滚动条（全平台） */
+textarea#exhale-input::-webkit-scrollbar { display: none; }
+textarea#exhale-input { -ms-overflow-style: none; scrollbar-width: none; }
+
 /* 安慰语 toast 淡入淡出（Tailwind v4 从 @keyframes 名自动生成 animate-* 工具类） */
 @keyframes fade-in {
   from { opacity: 0; transform: translateY(-8px); }
