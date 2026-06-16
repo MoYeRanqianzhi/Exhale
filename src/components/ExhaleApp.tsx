@@ -153,15 +153,28 @@ export function ExhaleApp() {
     ta.blur();                       /* 收起移动端键盘，让用户看到全屏动画（§3） */
     ta.readOnly = true;              /* 释放期间锁定输入（防止动画中继续打字） */
 
-    await release(ta);               /* 消散动画（完成后镜像已清理、textarea 已重新可见） */
+    /* 锁定容器尺寸——防止内容清空后容器宽高坍塌 */
+    const cardEl = cardInnerRef.current;
+    const savedW = cardEl ? `${cardEl.offsetWidth}px` : "";
+    const savedH = cardEl ? `${cardEl.offsetHeight}px` : "";
+    if (cardEl) {
+      cardEl.style.width = savedW;
+      cardEl.style.height = savedH;
+    }
 
-    /*
-     * 真正的"释放"：清空 textarea.value。
-     * 数据从未离开内存——不保存、不发送、不写 localStorage。
-     * 这是产品核心承诺的代码级兑现（§4.1[6]）。
-     */
+    await release(ta);               /* 消散动画 */
+
     ta.value = "";
-    ta.readOnly = false;             /* 还原可编辑状态 */
+    ta.readOnly = false;
+
+    /* 还原容器尺寸为自适应 */
+    if (cardEl) {
+      cardEl.style.width = "";
+      cardEl.style.height = "";
+    }
+    /* 重置 textarea 高度到初始状态（内容已清空） */
+    ta.style.height = "";
+    ta.style.overflow = "hidden";
 
     /* 随机安慰语 toast：3s 后自动消失 */
     setComfort(AFTERGLOW_POOL[Math.floor(Math.random() * AFTERGLOW_POOL.length)]);
@@ -251,7 +264,7 @@ export function ExhaleApp() {
         {/* 容器 = 输入框本体，textarea 填满整个容器 */}
         <motion.div
           ref={cardInnerRef}
-          className={`relative z-10 w-full overflow-hidden rounded-[28px]${
+          className={`relative z-10 min-h-[120px] w-full min-w-full overflow-hidden rounded-[28px]${
             phase !== "releasing" ? " animate-gentle-float" : ""
           }`}
           style={{
@@ -276,7 +289,7 @@ export function ExhaleApp() {
             autoComplete="off"
             autoCorrect="off"
             {...({ writingsuggestions: "false" } as Record<string, string>)}
-            className="w-full resize-none overflow-hidden bg-transparent px-8 py-6 text-lg text-(--color-ink) outline-none placeholder:text-(--color-ink-2)"
+            className="w-full resize-none overflow-hidden bg-transparent px-10 py-7 text-lg text-(--color-ink) outline-none selection:bg-[rgba(255,107,154,0.25)] placeholder:text-(--color-ink-2)"
             style={{ scrollbarWidth: "none" }}
             onInput={(e) => {
               /* 动态高度：内容增长时容器跟随扩展，最大不超过视口 40% */
