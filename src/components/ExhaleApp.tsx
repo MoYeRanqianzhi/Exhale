@@ -97,17 +97,19 @@ export function ExhaleApp() {
    */
   const [isFocused, setIsFocused] = useState(false);
 
-  /** 按钮 DOM ref——用于跟踪按钮位置传入 WebGL */
+  /** 输入框容器 ref（内层 motion.div，用于 SDF 尺寸跟踪） */
+  const cardInnerRef = useRef<HTMLDivElement>(null);
+  /** 按钮 DOM ref */
   const btnRef = useRef<HTMLButtonElement>(null);
 
-  /** 容器和按钮的 DOM 像素位置（驱动 SDF 形状跟随） */
+  /** DOM 像素位置（驱动 SDF 形状跟随） */
   const [cardRect, setCardRect] = useState<DOMRect2D>({ x: 0, y: 0, w: 0, h: 0 });
-  const [btnCenter, setBtnCenter] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [btnRect, setBtnRect] = useState<DOMRect2D>({ x: 0, y: 0, w: 0, h: 0 });
 
-  /* DOM 位置跟踪：ResizeObserver + 初始化读取 */
+  /* DOM 位置跟踪：跟踪输入框容器和按钮的实际像素位置 */
   useEffect(() => {
     function syncRects() {
-      const cardEl = cardContainerRef.current;
+      const cardEl = cardInnerRef.current;
       const btnEl = btnRef.current;
       if (cardEl) {
         const r = cardEl.getBoundingClientRect();
@@ -115,13 +117,15 @@ export function ExhaleApp() {
       }
       if (btnEl) {
         const r = btnEl.getBoundingClientRect();
-        setBtnCenter({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+        setBtnRect({ x: r.left, y: r.top, w: r.width, h: r.height });
       }
     }
     syncRects();
     window.addEventListener("resize", syncRects);
+    /* 监听两个元素 */
     const ro = new ResizeObserver(syncRects);
-    if (cardContainerRef.current) ro.observe(cardContainerRef.current);
+    if (cardInnerRef.current) ro.observe(cardInnerRef.current);
+    if (btnRef.current) ro.observe(btnRef.current);
     return () => {
       window.removeEventListener("resize", syncRects);
       ro.disconnect();
@@ -187,7 +191,7 @@ export function ExhaleApp() {
        * 层 0：WebGL 极光背景（z-0，最底层）
        * dimmed prop 绑定聚焦模式——聚焦时极光减速降饱和（§8 交互 #1）
        * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <MeshAuroraBackground dimmed={false} cardRect={cardRect} btnCenter={btnCenter} />
+      <MeshAuroraBackground dimmed={false} cardRect={cardRect} btnRect={btnRect} />
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
        * 层 20：粒子覆盖层 canvas（z-20）
@@ -246,6 +250,7 @@ export function ExhaleApp() {
       >
         {/* 容器 = 输入框本体，textarea 填满整个容器 */}
         <motion.div
+          ref={cardInnerRef}
           className={`relative z-10 h-[160px] w-full overflow-hidden rounded-[28px] px-8 py-6${
             phase !== "releasing" ? " animate-gentle-float" : ""
           }`}
@@ -281,7 +286,7 @@ export function ExhaleApp() {
         type="button"
         onClick={onRelease}
         disabled={phase === "releasing"}
-        className="relative z-10 flex cursor-pointer items-center justify-center rounded-(--radius-pill) bg-transparent px-10 py-5 text-center text-lg font-bold tracking-widest text-white disabled:cursor-not-allowed disabled:opacity-60"
+        className="relative z-10 flex h-[52px] w-[180px] cursor-pointer items-center justify-center rounded-[20px] bg-transparent text-center text-base font-bold tracking-widest text-white disabled:cursor-not-allowed disabled:opacity-60"
         style={{
           /*
            * mix-blend-mode: overlay 让文字与下层流体"融合"——

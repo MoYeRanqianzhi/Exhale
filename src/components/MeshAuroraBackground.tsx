@@ -111,8 +111,8 @@ interface MeshAuroraBackgroundProps {
   dimmed?: boolean;
   /** 容器的 DOM 像素矩形（驱动 SDF 圆角矩形位置和大小） */
   cardRect?: DOMRect2D;
-  /** 按钮中心的 DOM 像素坐标 */
-  btnCenter?: { x: number; y: number };
+  /** 按钮的 DOM 像素矩形 */
+  btnRect?: DOMRect2D;
 }
 
 /* ====================================================================== *
@@ -122,7 +122,7 @@ interface MeshAuroraBackgroundProps {
 export function MeshAuroraBackground({
   dimmed = false,
   cardRect,
-  btnCenter,
+  btnRect,
 }: MeshAuroraBackgroundProps) {
   /** canvas DOM 引用 */
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -205,9 +205,9 @@ export function MeshAuroraBackground({
    * ================================================================== */
   useEffect(() => {
     const renderer = rendererRef.current;
-    if (!renderer || !cardRect || !btnCenter) return;
-    renderer.setDOMRects(cardRect, btnCenter);
-  }, [cardRect, btnCenter]);
+    if (!renderer || !cardRect || !btnRect) return;
+    renderer.setDOMRects(cardRect, btnRect);
+  }, [cardRect, btnRect]);
 
   /* ================================================================== *
    * Effect 3：窗口尺寸监听

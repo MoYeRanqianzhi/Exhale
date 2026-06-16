@@ -45,7 +45,7 @@ export interface MeshAuroraRenderer {
   /** 设置 DOM 元素位置（像素坐标，内部自动换算为 3D 坐标） */
   setDOMRects(
     cardRect: { x: number; y: number; w: number; h: number },
-    btnRect: { x: number; y: number },
+    btnRect: { x: number; y: number; w: number; h: number },
   ): void;
 
   /** 启动 rAF 渲染循环 */
@@ -242,6 +242,7 @@ export function createMeshAurora(
     uCardCenter: gl.getUniformLocation(program, "uCardCenter"),
     uCardHalf:   gl.getUniformLocation(program, "uCardHalf"),
     uBtnCenter:  gl.getUniformLocation(program, "uBtnCenter"),
+    uBtnHalf:    gl.getUniformLocation(program, "uBtnHalf"),
   };
 
   /* ================================================================== *
@@ -343,6 +344,7 @@ export function createMeshAurora(
       uCardCenter: gl!.getUniformLocation(program, "uCardCenter"),
       uCardHalf:   gl!.getUniformLocation(program, "uCardHalf"),
       uBtnCenter:  gl!.getUniformLocation(program, "uBtnCenter"),
+      uBtnHalf:    gl!.getUniformLocation(program, "uBtnHalf"),
     };
 
     /* 重新创建 VBO 并上传顶点数据 */
@@ -531,7 +533,7 @@ export function createMeshAurora(
      * ---------------------------------------------------------------- */
     setDOMRects(
       cardRect: { x: number; y: number; w: number; h: number },
-      btnRect: { x: number; y: number },
+      btnRect: { x: number; y: number; w: number; h: number },
     ): void {
       if (contextLost || destroyed) return;
 
@@ -539,18 +541,22 @@ export function createMeshAurora(
       const vh = canvas.clientHeight;
       const scale = 3.75; /* cameraZ / fov = 4.5 / 1.2 */
 
-      /* 像素中心→3D 坐标 */
+      /* 像素→3D 坐标换算 */
       const cardCx = ((cardRect.x + cardRect.w / 2) - vw / 2) / vh * scale;
       const cardCy = -((cardRect.y + cardRect.h / 2) - vh / 2) / vh * scale;
       const cardHw = (cardRect.w / 2) / vh * scale;
       const cardHh = (cardRect.h / 2) / vh * scale;
-      const btnCx = (btnRect.x - vw / 2) / vh * scale;
-      const btnCy = -(btnRect.y - vh / 2) / vh * scale;
+
+      const btnCx = ((btnRect.x + btnRect.w / 2) - vw / 2) / vh * scale;
+      const btnCy = -((btnRect.y + btnRect.h / 2) - vh / 2) / vh * scale;
+      const btnHw = (btnRect.w / 2) / vh * scale;
+      const btnHh = (btnRect.h / 2) / vh * scale;
 
       gl!.useProgram(program);
       gl!.uniform2f(uLoc.uCardCenter, cardCx, cardCy);
       gl!.uniform2f(uLoc.uCardHalf, cardHw, cardHh);
       gl!.uniform2f(uLoc.uBtnCenter, btnCx, btnCy);
+      gl!.uniform2f(uLoc.uBtnHalf, btnHw, btnHh);
     },
 
     /* ---------------------------------------------------------------- *

@@ -71,6 +71,7 @@ uniform vec3 uColor5;       /* 蜜桃橙 */
 uniform vec2 uCardCenter;   /* 容器中心 (x, y) */
 uniform vec2 uCardHalf;     /* 容器半尺寸 (halfW, halfH) */
 uniform vec2 uBtnCenter;    /* 按钮中心 (x, y) */
+uniform vec2 uBtnHalf;      /* 按钮半尺寸 (halfW, halfH) */
 
 
 /* ══════════════════════════════════════════════════════════════════════
@@ -272,13 +273,15 @@ float sceneSDF(vec3 p, float t, vec2 mouse) {
   vec3 cardPos = cardPosition(t);
   d = sdRoundBox(p - cardPos, vec3(uCardHalf.x, uCardHalf.y, 0.05), 0.22);
 
-  /* ── 按钮胶囊（位置由 DOM 传入的 uBtnCenter 驱动） ── */
+  /* ── 按钮圆角矩形（位置和尺寸由 DOM 驱动） ── */
   vec3 btnPos = vec3(
     uBtnCenter.x + sin(t * 0.18) * 0.01,
     uBtnCenter.y + sin(t * 0.2) * 0.01,
     0.0
   );
-  d = smin(d, sdCapsule(p - btnPos, 0.22, 0.18), 0.25);
+  /* Apple 风格大圆角：圆角半径 = min(半高, 0.15) */
+  float btnR = min(uBtnHalf.y, 0.15);
+  d = smin(d, sdRoundBox(p - btnPos, vec3(uBtnHalf.x, uBtnHalf.y, 0.04), btnR), 0.25);
 
   /* ── 10 个流体球——用稍大的 k=0.5 融入容器 ── */
   d = smin(d, sdSphere(p - ballPosition(0.0, t, mouse), ballRadius(0.0, t)), 0.5);
@@ -467,7 +470,8 @@ void main() {
      */
     vec3 btnCenter = vec3(uBtnCenter.x, uBtnCenter.y, 0.0);
     btnCenter.y += sin(uTime * 0.2) * 0.01;
-    float btnDist = sdCapsule(hitPos - btnCenter, 0.22, 0.18);
+    float btnRR = min(uBtnHalf.y, 0.15);
+    float btnDist = sdRoundBox(hitPos - btnCenter, vec3(uBtnHalf.x, uBtnHalf.y, 0.04), btnRR);
     /* btnDist < 0.15 说明在按钮区域内或极近——使用粉色材质 */
     float btnMix = smoothstep(0.15, 0.0, btnDist);
 
